@@ -1,0 +1,30 @@
+# ---- Web 框架 ----
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.1
+python-multipart==0.0.20
+sse-starlette==2.2.1
+
+# ---- 数据库 ----
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+redis==5.2.1
+
+# ---- 向量库 / RAG ----
+pymilvus==2.5.3
+langchain==0.3.14
+langchain-community==0.3.14
+
+# ---- LLM / Embedding ----
+openai==1.59.6          # OpenAI 兼容协议，调用 Qwen / DeepSeek
+httpx==0.28.1
+
+# ---- 工具 ----
+faker==33.1.0           # Mock 数据生成
+python-dotenv==1.0.1
+
+# ---- 测试 ----
+pytest==8.3.4
+pytest-asyncio==0.25.2
