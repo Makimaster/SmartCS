@@ -18,8 +18,14 @@ logger = setup_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 启动：可在此初始化数据库连接池、Redis、Milvus 连接等
+    # 启动：初始化 Milvus Collection 等
     logger.info("SmartCS 后端启动中...")
+    try:
+        from app.services.knowledge.vector_store import init_collection
+        await init_collection()
+        logger.info("Milvus Collection 初始化完成")
+    except Exception as e:
+        logger.warning("Milvus Collection 初始化失败（服务可能未就绪）: %s", e)
     yield
     # 关闭：释放资源
     logger.info("SmartCS 后端已关闭。")
