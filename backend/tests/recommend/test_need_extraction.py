@@ -19,6 +19,16 @@ async def test_extract_needs_for_gift_budget_and_style():
 
 
 @pytest.mark.asyncio
+async def test_extract_needs_budget_prefix_without_qualifier_is_ceiling():
+    needs = await extract_needs(
+        [ChatMessage(role="user", content="预算200送女朋友")]
+    )
+
+    assert needs.budget_min is None
+    assert needs.budget_max == 200
+
+
+@pytest.mark.asyncio
 async def test_extract_needs_for_student_dorm_low_budget():
     needs = await extract_needs(
         [ChatMessage(role="user", content="推荐一些学生党宿舍好物，最好100以内")]

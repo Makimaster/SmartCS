@@ -28,16 +28,25 @@ def _extract_budget(text: str) -> tuple[float | None, float | None]:
         high = float(range_match.group(2))
         return min(low, high), max(low, high)
 
-    number_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:元|块|预算)?\s*(左右|以内|以下|以上)?", text)
+    number_match = re.search(
+        r"(预算|价位|价格)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|预算)?\s*(左右|以内|以下|以上)?",
+        text,
+    )
     if not number_match:
         return None, None
 
-    value = float(number_match.group(1))
-    qualifier = number_match.group(2) or ""
+    prefix = number_match.group(1) or ""
+    value = float(number_match.group(2))
+    qualifier = number_match.group(3) or ""
     if qualifier in {"以内", "以下"}:
         return None, value
     if qualifier == "以上":
         return value, None
+    if qualifier == "左右":
+        spread = max(50, value * 0.25)
+        return max(0, value - spread), value + spread
+    if prefix:
+        return None, value
     spread = max(50, value * 0.25)
     return max(0, value - spread), value + spread
 
