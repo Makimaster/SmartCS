@@ -5,7 +5,6 @@
 import logging
 import os
 import shutil
-import tempfile
 from typing import Any
 
 from fastapi import APIRouter, UploadFile
@@ -97,7 +96,7 @@ async def upload_document(file: UploadFile):
     if suffix.lstrip(".") not in {"md", "txt", "json", "csv"}:
         return ok(data=None, message=f"不支持的文件格式: {suffix}")
 
-    upload_dir = os.path.join(tempfile.gettempdir(), "smartcs_uploads")
+    upload_dir = settings.UPLOAD_DIR
     os.makedirs(upload_dir, exist_ok=True)
     tmp_path = os.path.join(upload_dir, file.filename)
 
@@ -145,7 +144,8 @@ async def upload_document(file: UploadFile):
             }
             records.append(record)
 
-        # 6) 入库
+        # 6) 幂等入库：先按来源文件清除旧版本，避免重复上传堆叠
+        await vector_store.delete_by_source(file.filename)
         inserted = await vector_store.insert(records)
 
         return ok(data={

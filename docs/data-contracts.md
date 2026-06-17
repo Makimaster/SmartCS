@@ -40,7 +40,31 @@
 > 占位，待各模块 owner 填写详细字段。当前路由桩见 `backend/app/api/`。
 
 ### 模块 1 知识库 `/api/knowledge`
-- `POST /upload` · `DELETE /{doc_id}` · `GET /stats` · `POST /search`
+
+**接口清单**
+- `POST /upload`（multipart 文件，`.md/.txt/.json/.csv`）→ `{filename, chunk_count, inserted, status}`；同名文件重传幂等（先删旧版本再入库）
+- `DELETE /{doc_id}` → `{doc_id, deleted}`
+- `DELETE /source/{source_file}` → `{source_file, deleted_count}`
+- `GET /stats` → `{total, by_category}`
+- `POST /search`，入参 `{query, top_k=5(1..50), category?}` → `{query, results:[{question, answer, category, score, metadata}]}`
+
+**类目词表（跨模块强约定）**
+`category` 是 Milvus partition key，过滤时**精确匹配**以下 5 个中文串之一，传其它值会过滤为空且不报错：
+
+```
+产品 / 物流 / 售后 / 支付 / 其他
+```
+
+> 模块 2（意图/槽位）与模块 5（Agent）在调用检索传 `category` 时，必须用上述词表，不要自造英文或近义词。
+
+**Agent 工具契约（供模块 5）**
+- `search_faq` 的 handler = `app.services.knowledge.retriever.retrieve(query: str, top_k: int = 5, category: str | None = None)`
+- 返回 `list[RetrievedDoc]`（dataclass：`question/answer/category/score/metadata`）。模块 5 包装为工具结果时需自行序列化为 JSON（可参照 `POST /search` 的转换样板）。
+- 无结果 / 低分不可答时返回空列表，上层据此回复"暂时无法回答"，**禁止幻觉**。
+- `retrieve` 目前不接收对话历史；多轮指代消解由模块 5 在调用前自行改写 query，或后续再扩展该参数。
+
+**待办（依赖他人，非模块 1 范围）**
+- 模块 1 当前在 `query_optimizer` / `retriever` / `api/knowledge` 三处各自 `new AsyncOpenAI`。待组长把 `app/services/llm/client.py` 的统一客户端落地后，这三处迁移到共享客户端。
 
 ### 模块 3 业务 `/api/business`
 - 订单：`POST /order/query` · `GET /order/{id}`
