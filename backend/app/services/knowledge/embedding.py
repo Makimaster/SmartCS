@@ -61,9 +61,6 @@ async def embed_texts(texts: list[str]) -> list[dict[str, Any]]:
             "Embedding API Key 未配置，请设置 EMBEDDING_API_KEY 或 DASHSCOPE_API_KEY"
         )
 
-    # 设置 HF 镜像（供后续本地模型加载使用）
-    os.environ["HF_ENDPOINT"] = settings.HF_ENDPOINT
-
     results: list[dict[str, Any]] = [None] * len(texts)  # type: ignore
     semaphore = asyncio.Semaphore(settings.EMBEDDING_MAX_CONCURRENCY)
 

@@ -57,7 +57,7 @@ async def retrieve(
     8. 缓存写入
     """
     # 1) 缓存检查
-    cache_key = _cache_key(query, category)
+    cache_key = _cache_key(query, category, top_k)
     try:
         cached = await redis_client.get(cache_key)
         if cached:
@@ -70,7 +70,6 @@ async def retrieve(
     try:
         rewritten = await rewrite_query(query)
         if rewritten and rewritten != query:
-            logger.info("查询改写: '%s' -> '%s'", query, rewritten)
             query = rewritten
     except Exception as e:
         logger.warning("查询改写失败，使用原始查询: %s", e)
@@ -113,6 +112,8 @@ async def retrieve(
         except Exception as e:
             logger.warning("变体 '%s' sparse 检索失败: %s", sq, e)
 
+    if not all_sparse_hits:
+        logger.info("本次检索未获得 sparse 结果，退化为纯 dense 检索")
     if not all_dense_hits and not all_sparse_hits:
         return []
 
@@ -141,34 +142,31 @@ async def retrieve(
         logger.warning("Reranker 失败，降级使用 RRF 融合结果: %s", e)
         fused = fused[:top_k]
 
-    # 7) 质量过滤（仅在 Reranker 成功时应用分数阈值）
+    # 7) 组装结果（Reranker 成功时按阈值过滤尾部低分；统一截断到 top_k）
     results: list[RetrievedDoc] = []
-    for doc in fused:
-        score = doc.get("score", 0.0)
-        if reranked_success and score < settings.MIN_RELEVANCE_SCORE:
-            logger.debug("过滤低分结果: score=%.4f < %.2f", score, settings.MIN_RELEVANCE_SCORE)
+    for hit in fused[:top_k]:
+        doc = _to_doc(hit)
+        if reranked_success and doc.score < settings.MIN_RELEVANCE_SCORE:
+            logger.debug("过滤低分结果: score=%.4f < %.2f", doc.score, settings.MIN_RELEVANCE_SCORE)
             continue
-        results.append(
-            RetrievedDoc(
-                question=doc.get(vector_store.FIELD_QUESTION, ""),
-                answer=doc.get(vector_store.FIELD_ANSWER, ""),
-                category=doc.get(vector_store.FIELD_CATEGORY, ""),
-                score=score,
-                metadata=doc.get(vector_store.FIELD_METADATA, {}),
-            )
-        )
+        results.append(doc)
 
-    # 7b) 质量自评：仅在 Reranker 成功且 top 分偏低时，LLM 二次判定
-    if results and reranked_success:
-        top_score = results[0].score
-        if top_score < settings.MIN_RELEVANCE_SCORE:
-            try:
-                ok = await _evaluate_quality(query, results)
-                if not ok:
-                    logger.info("质量自评判定不可答，清空结果 (top_score=%.4f)", top_score)
-                    return []
-            except Exception as e:
-                logger.warning("质量自评失败，保留原结果: %s", e)
+    # 7b) 低分兜底：阈值过滤后全空（说明 top 分也低于阈值），交 LLM 二次判定。
+    #     可答 → 采用低分候选；不可答或 LLM 失败 → 返回空，避免幻觉。
+    if reranked_success and not results:
+        fallback = [_to_doc(hit) for hit in fused[:top_k]]
+        if not fallback:
+            return []
+        try:
+            if await _evaluate_quality(query, fallback):
+                logger.info("质量自评判定可答，采用低分候选 (top_score=%.4f)", fallback[0].score)
+                results = fallback
+            else:
+                logger.info("质量自评判定不可答，返回空 (top_score=%.4f)", fallback[0].score)
+                return []
+        except Exception as e:
+            logger.warning("质量自评失败，按低分拒绝返回空: %s", e)
+            return []
 
     # 8) 缓存写入
     if results:
@@ -196,6 +194,17 @@ def _dedup_by_id(hits: list[dict]) -> list[dict]:
         if doc_id not in seen or hit.get("score", 0) > seen[doc_id].get("score", 0):
             seen[doc_id] = hit
     return list(seen.values())
+
+
+def _to_doc(hit: dict) -> RetrievedDoc:
+    """检索 hit dict → RetrievedDoc。"""
+    return RetrievedDoc(
+        question=hit.get(vector_store.FIELD_QUESTION, ""),
+        answer=hit.get(vector_store.FIELD_ANSWER, ""),
+        category=hit.get(vector_store.FIELD_CATEGORY, ""),
+        score=hit.get("score", 0.0),
+        metadata=hit.get(vector_store.FIELD_METADATA, {}),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -336,8 +345,8 @@ async def _evaluate_quality(query: str, docs: list[RetrievedDoc]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _cache_key(query: str, category: str | None = None) -> str:
-    """生成 Redis 缓存 key: rag:{md5(query:category)}"""
-    raw = f"{query}:{category or ''}"
+def _cache_key(query: str, category: str | None = None, top_k: int = 5) -> str:
+    """生成 Redis 缓存 key: rag:{md5(query:category:top_k)}"""
+    raw = f"{query}:{category or ''}:{top_k}"
     md5 = hashlib.md5(raw.encode()).hexdigest()
     return f"rag:{md5}"

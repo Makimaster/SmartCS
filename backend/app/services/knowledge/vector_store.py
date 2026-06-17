@@ -39,6 +39,22 @@ FIELD_DENSE_VECTOR = "dense_vector"
 FIELD_SPARSE_VECTOR = "sparse_vector"
 FIELD_METADATA = "metadata"
 
+# VARCHAR 字节上限（与 init_collection 中 Schema 的 max_length 对齐）
+MAX_QUESTION_BYTES = 1024
+MAX_ANSWER_BYTES = 4096
+
+
+def _truncate_to_bytes(s: str, max_bytes: int) -> str:
+    """按 UTF-8 字节安全截断，不切坏多字节字符。
+
+    截到 max_bytes 字节既保证字节数达标，也保证字符数 <= max_bytes，
+    因此对 Milvus VARCHAR（无论按字符还是字节计长）都安全。
+    """
+    encoded = s.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return s
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
 
 # ---------------------------------------------------------------------------
 # 客户端管理
@@ -174,7 +190,7 @@ async def insert(records: list[dict]) -> int:
 
     client = _get_client()
 
-    # 补全 id
+    # 补全 id + 截断超长文本，防 VARCHAR 溢出
     for r in records:
         if FIELD_ID not in r or not r[FIELD_ID]:
             r[FIELD_ID] = str(uuid.uuid4())
@@ -183,6 +199,19 @@ async def insert(records: list[dict]) -> int:
             r[FIELD_METADATA] = {}
         elif isinstance(r[FIELD_METADATA], str):
             r[FIELD_METADATA] = json.loads(r[FIELD_METADATA])
+        # 字节安全截断 question / answer
+        if isinstance(r.get(FIELD_QUESTION), str):
+            original = r[FIELD_QUESTION]
+            r[FIELD_QUESTION] = _truncate_to_bytes(original, MAX_QUESTION_BYTES)
+            if r[FIELD_QUESTION] != original:
+                logger.warning("question 超长已截断: %d -> %d 字节",
+                               len(original.encode("utf-8")), MAX_QUESTION_BYTES)
+        if isinstance(r.get(FIELD_ANSWER), str):
+            original = r[FIELD_ANSWER]
+            r[FIELD_ANSWER] = _truncate_to_bytes(original, MAX_ANSWER_BYTES)
+            if r[FIELD_ANSWER] != original:
+                logger.warning("answer 超长已截断: %d -> %d 字节",
+                               len(original.encode("utf-8")), MAX_ANSWER_BYTES)
 
     def _insert():
         client.insert(collection_name=COLLECTION_NAME, data=records)
