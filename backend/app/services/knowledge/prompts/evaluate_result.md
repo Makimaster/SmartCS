@@ -19,7 +19,7 @@
 2. [售后] 质量问题退货运费由商家承担...
 
 输出:
-{"can_answer": true, "reason": "结果1直接覆盖退货条件，结果2补充运费政策"}
+{{"can_answer": true, "reason": "结果1直接覆盖退货条件，结果2补充运费政策"}}
 
 输入:
 用户问题: iPhone 15 有货吗
@@ -27,7 +27,7 @@
 1. [产品] 本店主营手机壳及配件，欢迎选购...
 
 输出:
-{"can_answer": false, "reason": "结果未涉及iPhone 15库存信息"}
+{{"can_answer": false, "reason": "结果未涉及iPhone 15库存信息"}}
 
 ## 输入
 用户问题：{query}
@@ -36,4 +36,4 @@
 
 ## 输出
 严格输出 JSON，不含其他文字：
-{"can_answer": true|false, "reason": "一句简短理由"}
+{{"can_answer": true|false, "reason": "一句简短理由"}}

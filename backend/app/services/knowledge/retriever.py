@@ -1,6 +1,6 @@
 """混合检索 + 重排（模块 1.3）。
 
-流程：缓存检查 → 查询改写 → embedding(dense+sparse) → 两路检索 → RRF融合 → Reranker重排 → 质量过滤 → LLM二次判定 → 缓存写入
+流程：缓存检查 → 查询改写 → 查询扩展(多变体) → 多路检索 → 去重合并 → RRF融合 → Reranker重排 → 质量过滤 → LLM二次判定 → 缓存写入
 低分 / 无结果时返回空，由上层回复"暂时无法回答"，禁止幻觉。
 """
 import hashlib
@@ -15,7 +15,7 @@ from openai import AsyncOpenAI
 from app.config import settings
 from app.db.redis_client import redis_client
 from app.services.knowledge import embedding, vector_store
-from app.services.knowledge.query_optimizer import rewrite_query
+from app.services.knowledge.query_optimizer import expand_query, rewrite_query
 
 logger = logging.getLogger(__name__)
 
@@ -75,32 +75,50 @@ async def retrieve(
     except Exception as e:
         logger.warning("查询改写失败，使用原始查询: %s", e)
 
-    # 3) 生成查询向量
-    dense_vecs = await embedding.embed_dense([query])
-    if not dense_vecs:
-        return []
-    dense_vec = dense_vecs[0]
-
-    sparse_vec: dict[str, float] | None = None
+    # 2b) 查询扩展：生成同义变体查询，提高召回率
+    search_queries = [query]
     try:
-        sparse_vecs = await embedding.embed_sparse([query])
-        if sparse_vecs and sparse_vecs[0]:
-            sparse_vec = sparse_vecs[0]
+        expanded = await expand_query(query)
+        if len(expanded) > 1:
+            search_queries = expanded[:3]  # 最多取 3 个变体，控制检索开销
+            logger.info("查询扩展: %d 个变体 → %s", len(search_queries), search_queries)
     except Exception as e:
-        logger.warning("查询 sparse 向量生成失败: %s", e)
+        logger.warning("查询扩展失败，仅使用原始查询: %s", e)
 
-    # 4) 两路检索
+    # 3) 多查询检索：为每个变体独立执行 dense + sparse 两路检索
     candidate_top_k = settings.RETRIEVE_CANDIDATE_TOP_K
+    all_dense_hits: list[dict] = []
+    all_sparse_hits: list[dict] = []
 
-    dense_hits = await vector_store.search_dense(
-        dense_vec, top_k=candidate_top_k, category=category
-    )
+    for sq in search_queries:
+        # 3a) 生成 dense 向量
+        try:
+            dense_vecs = await embedding.embed_dense([sq])
+            if dense_vecs:
+                dense_hits = await vector_store.search_dense(
+                    dense_vecs[0], top_k=candidate_top_k, category=category
+                )
+                all_dense_hits.extend(dense_hits)
+        except Exception as e:
+            logger.warning("变体 '%s' dense 检索失败: %s", sq, e)
 
-    sparse_hits: list[dict] = []
-    if sparse_vec:
-        sparse_hits = await vector_store.search_sparse(
-            sparse_vec, top_k=candidate_top_k, category=category
-        )
+        # 3b) 生成 sparse 向量
+        try:
+            sparse_vecs = await embedding.embed_sparse([sq])
+            if sparse_vecs and sparse_vecs[0]:
+                sparse_hits = await vector_store.search_sparse(
+                    sparse_vecs[0], top_k=candidate_top_k, category=category
+                )
+                all_sparse_hits.extend(sparse_hits)
+        except Exception as e:
+            logger.warning("变体 '%s' sparse 检索失败: %s", sq, e)
+
+    if not all_dense_hits and not all_sparse_hits:
+        return []
+
+    # 4) 按 ID 去重合并（同一文档在多变体中出现时保留最高分）
+    dense_hits = _dedup_by_id(all_dense_hits)
+    sparse_hits = _dedup_by_id(all_sparse_hits)
 
     # 5) RRF 融合
     if sparse_hits:
@@ -140,10 +158,10 @@ async def retrieve(
             )
         )
 
-    # 7b) 质量自评：当 top 分偏低时，LLM 二次判定
-    if results:
+    # 7b) 质量自评：仅在 Reranker 成功且 top 分偏低时，LLM 二次判定
+    if results and reranked_success:
         top_score = results[0].score
-        if top_score < 0.5:
+        if top_score < settings.MIN_RELEVANCE_SCORE:
             try:
                 ok = await _evaluate_quality(query, results)
                 if not ok:
@@ -161,6 +179,23 @@ async def retrieve(
             logger.warning("Redis 缓存写入失败，跳过: %s", e)
 
     return results
+
+
+# ---------------------------------------------------------------------------
+# 去重合并
+# ---------------------------------------------------------------------------
+
+
+def _dedup_by_id(hits: list[dict]) -> list[dict]:
+    """多变体检索结果按文档 ID 去重，同一 ID 保留最高分。"""
+    seen: dict[str, dict] = {}
+    for hit in hits:
+        doc_id = hit.get(vector_store.FIELD_ID, "")
+        if not doc_id:
+            continue
+        if doc_id not in seen or hit.get("score", 0) > seen[doc_id].get("score", 0):
+            seen[doc_id] = hit
+    return list(seen.values())
 
 
 # ---------------------------------------------------------------------------

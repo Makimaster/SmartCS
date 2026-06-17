@@ -13,6 +13,7 @@ from openai import AsyncOpenAI
 
 from app.config import settings
 from app.core.response import ok
+from app.schemas.knowledge import SearchRequest
 from app.services.knowledge import chunker, embedding, retriever, vector_store
 
 logger = logging.getLogger(__name__)
@@ -185,17 +186,13 @@ async def knowledge_stats():
 
 
 @router.post("/search")
-async def search_knowledge(
-    query: str,
-    top_k: int = 5,
-    category: str | None = None,
-):
+async def search_knowledge(body: SearchRequest):
     """混合检索：查询改写 → dense+sparse 两路召回 → RRF 融合 → Reranker 重排。
 
     供管理后台调试及 Agent 的 search_faq 工具调用。
     """
     try:
-        docs = await retriever.retrieve(query, top_k=top_k, category=category)
+        docs = await retriever.retrieve(body.query, top_k=body.top_k, category=body.category)
         results = [
             {
                 "question": d.question,
@@ -206,7 +203,7 @@ async def search_knowledge(
             }
             for d in docs
         ]
-        return ok(data={"query": query, "results": results})
+        return ok(data={"query": body.query, "results": results})
     except Exception as e:
         logger.error("混合检索失败: %s", e)
-        return ok(data={"query": query, "results": [], "error": str(e)})
+        return ok(data={"query": body.query, "results": [], "error": str(e)})

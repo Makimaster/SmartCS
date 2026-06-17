@@ -395,7 +395,7 @@ def _extract_tables(text: str, source_file: str) -> tuple[list[Chunk], str]:
 
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("|") and stripped.endswith("|") and "|" in stripped[1:-1]:
+        if stripped.startswith("|") and stripped.endswith("|"):
             table_buf.append(line)
             in_table = True
         elif in_table and re.match(r"^\|[\s\-:|]+\|$", stripped):
