@@ -5,6 +5,8 @@
 import re
 
 from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult
+from app.services.recommend.mock_catalog import list_products
+from app.services.recommend.scoring import rank_by_tags
 
 
 def _conversation_text(conversation_history: list[ChatMessage | dict]) -> str:
@@ -106,11 +108,42 @@ async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedT
 
 
 async def recommend(conversation_history: list[ChatMessage | dict], limit: int = 5) -> RecommendationResult:
-    """语义推荐主入口。Task 6 会补齐完整链路。"""
+    """基于会话需求标签返回语义推荐结果。"""
     needs = await extract_needs(conversation_history)
+    products = list_products(category=needs.category_intent)
+    if not products:
+        products = list_products()
+
+    ranked = rank_by_tags(products, needs, limit=limit)
+    reason = "根据你的需求，我优先匹配了预算、场景、对象和风格都更接近的商品。"
+    if needs.gift_for and needs.budget_max:
+        reason = f"根据你给出的预算和送{needs.gift_for}的场景，我优先推荐匹配度更高的商品。"
+    elif needs.scenario:
+        reason = f"根据你提到的{needs.scenario}场景，我优先推荐更贴合使用场景的商品。"
+
+    products_with_reasons = []
+    for product in ranked:
+        reason_parts = []
+        if needs.budget_max is not None and product.price <= needs.budget_max:
+            reason_parts.append("价格符合预算")
+        if needs.style and needs.style in " ".join(product.tags):
+            reason_parts.append(f"风格偏{needs.style}")
+        if needs.scenario and needs.scenario in " ".join(product.tags):
+            reason_parts.append(f"适合{needs.scenario}场景")
+        if needs.gift_for and any(tag in product.tags for tag in ["送女友", "送男友", "长辈"]):
+            reason_parts.append("送礼属性明确")
+        product_reason = "，".join(reason_parts) or "与当前需求标签匹配度较高"
+        products_with_reasons.append(product.model_copy(update={"reason": product_reason}))
+
     return RecommendationResult(
         strategy="semantic",
-        reason="已提取用户需求，语义推荐链路将在下一任务返回商品。",
+        reason=reason,
         need_tags=needs,
-        products=[],
+        products=products_with_reasons,
+        debug_info={
+            "fallback": False,
+            "retrieval_count": len(products),
+            "filtered_count": len(products_with_reasons),
+            "route_reason": "用户需求可结构化，使用语义推荐",
+        },
     )
