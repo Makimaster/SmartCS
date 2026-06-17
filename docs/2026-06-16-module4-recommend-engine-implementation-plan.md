@@ -141,6 +141,15 @@ docker compose run --rm backend pytest tests/recommend -v
 
 ### 新建文件
 
+- `backend/pytest.ini`  
+  pytest 配置，开启 `asyncio_mode = auto`，让 `@pytest.mark.asyncio` 异步测试可直接运行。
+
+- `backend/tests/recommend/__init__.py`  
+  让 `tests/recommend` 成为可被 pytest 发现的测试包。
+
+- `backend/tests/recommend/conftest.py`  
+  覆盖 `get_db` 依赖，使 API 层测试在 Mock-first 阶段无需真实 PostgreSQL 即可运行。
+
 - `backend/app/schemas/recommend.py`  
   API 层与服务层共享的 Pydantic 请求/响应模型。
 
@@ -211,11 +220,82 @@ docker compose run --rm backend pytest tests/recommend -v
 
 ---
 
+## 任务 0：测试基建
+
+**背景：** 本计划中 Task 4/5/6/7/8/10 的测试均使用 `@pytest.mark.asyncio`，而 `backend/` 下当前没有任何 pytest 配置文件。`pytest-asyncio` 默认是 `strict` 模式，没有全局配置时这些异步测试不会执行业务代码，而是直接报 "async def functions are not natively supported"，导致后续每个任务"步骤 2 确认失败"看到的错误与预期（`NotImplementedError` 等）对不上。此外 Task 9 的 API 测试通过 `TestClient` 调用注入了 `Depends(get_db)` 的路由，而 `get_db` 会连接真实 PostgreSQL；Mock-first 阶段必须覆盖该依赖。本任务一次性把测试基建补齐。
+
+**文件：**
+- 新建： `backend/pytest.ini`
+- 新建： `backend/tests/recommend/__init__.py`
+- 新建： `backend/tests/recommend/conftest.py`
+
+- [ ] **步骤 1：创建 pytest 配置**
+
+创建 `backend/pytest.ini`:
+
+```ini
+[pytest]
+asyncio_mode = auto
+testpaths = tests
+```
+
+- [ ] **步骤 2：创建测试包初始化文件**
+
+创建空文件 `backend/tests/recommend/__init__.py`（保持与现有 `backend/tests/__init__.py` 一致，使测试可被发现）。
+
+- [ ] **步骤 3：创建依赖覆盖 conftest**
+
+创建 `backend/tests/recommend/conftest.py`:
+
+```python
+"""推荐模块测试夹具。
+
+Mock-first 阶段服务层不真正使用数据库会话，但 API 路由通过 Depends(get_db)
+注入，而 get_db 会连接真实 PostgreSQL。这里覆盖该依赖，让 API 测试在无 DB
+环境下也能运行。
+"""
+from app.db.session import get_db
+from app.main import app
+
+
+async def _override_get_db():
+    yield None
+
+
+app.dependency_overrides[get_db] = _override_get_db
+```
+
+- [ ] **步骤 4：验证基建可用**
+
+运行：
+
+```bash
+cd backend && pytest tests/test_health.py -v
+```
+
+预期：`test_health` 通过，确认 pytest 配置和现有应用未被破坏。
+
+- [ ] **步骤 5：提交本地 Git**
+
+运行：
+
+```bash
+git status --short
+git add backend/pytest.ini backend/tests/recommend/__init__.py backend/tests/recommend/conftest.py
+git commit -m "test: 新增推荐模块测试基建（asyncio 配置与 get_db 覆盖）"
+```
+
+预期：提交成功；提交内容只包含测试基建文件。
+
+---
+
 ## 任务 1：推荐 Schema
 
 **文件：**
 - 新建： `backend/app/schemas/recommend.py`
 - 测试： `backend/tests/recommend/test_schemas.py`
+
+> **过渡期说明：** 现有 `backend/app/api/recommend.py` 内已存在一个同名的本地 `PersonalizedRequest`（仅 `conversation_history: list[dict]` 和 `user_id` 两个字段）。本任务在 `app/schemas/recommend.py` 新建的 `PersonalizedRequest` 字段更完整。Task 1～8 期间两者并存：API 仍用旧的本地类，服务层和测试用新的 Schema 类，互不冲突（导入路径不同）。Task 9 接线 API 时会删除 `api/recommend.py` 里的旧本地类，统一改用 `app.schemas.recommend.PersonalizedRequest`。本任务不要改动 `api/recommend.py`。
 
 - [ ] **步骤 1：编写失败的 Schema 测试**
 
@@ -1108,6 +1188,8 @@ cd backend && pytest tests/recommend/test_need_extraction.py -v
 
 - [ ] **步骤 3：实现规则优先提取，并保留语义推荐器桩函数**
 
+> **字段说明：** `NeedTags` 中的 `gender_target` 和 `avoid` 在本规则提取阶段不赋值，保持默认（`None` / 空列表）。这是有意保留的扩展字段——设计文档 6.7 约定它们作为与模块 5 共享的结构化语义槽位，后续 LLM 提取阶段（见"升级到 LLM 需求提取的接缝"）补齐。不要因为规则层没填它们就删除字段。
+
 替换 `backend/app/services/recommend/llm_recommender.py` 为：
 
 ```python
@@ -1784,9 +1866,11 @@ cd backend && pytest tests/recommend/test_recommend_api.py -v
 
 预期：失败，因为当前 API 返回空的占位商品，或尚未使用新的 Schema。
 
+> **依赖说明：** 本测试通过 `TestClient` 调用注入了 `Depends(get_db)` 的路由。Task 0 创建的 `tests/recommend/conftest.py` 已覆盖 `get_db` 为 `yield None`，因此 Mock-first 阶段无需真实 PostgreSQL 即可运行。如果本测试报数据库连接错误，先确认 Task 0 的 conftest 已存在且被加载。
+
 - [ ] **步骤 3：将 API 接入服务层**
 
-替换 `backend/app/api/recommend.py` 为：
+整体替换 `backend/app/api/recommend.py` 为下面内容。注意：这一步会删除文件顶部原有的本地 `PersonalizedRequest` 类（Task 1 过渡期说明里提到的旧类），改为从 `app.schemas.recommend` 导入统一 Schema。
 
 ```python
 """推荐接口（模块 4）。"""
@@ -1847,7 +1931,7 @@ cd backend && pytest tests/recommend/test_recommend_api.py -v
 
 预期：通过，4 tests。
 
-- [ ] **步骤 6：提交本地 Git**
+- [ ] **步骤 5：提交本地 Git**
 
 运行：
 
@@ -2319,7 +2403,7 @@ PY
 
 预期：打印 4 行策略和商品名称，且没有断言失败。
 
-- [ ] **步骤 4：Docker 后端集成验证**
+- [ ] **步骤 3：Docker 后端集成验证**
 
 运行：
 
@@ -2337,7 +2421,7 @@ curl -s -X POST http://localhost:8000/api/recommend/personalized \
 - `/health` 返回 `status: ok`；
 - 推荐接口返回 `code: 0`、`data.strategy: semantic` 和 3 个商品。
 
-- [ ] **步骤 5：提交最终验证记录**
+- [ ] **步骤 4：提交最终验证记录**
 
 如果最终验证需要补充文档说明，先修改对应文档，然后提交：
 
@@ -2379,6 +2463,8 @@ products = list_products(category=needs.category_intent)
 
 ## 自检清单
 
+- 测试基建：Task 0 提供 `pytest.ini`（`asyncio_mode = auto`）、`tests/recommend/__init__.py` 和覆盖 `get_db` 的 conftest，保证后续异步测试和 API 测试可在 Mock-first / 无 DB 环境下运行。
 - 规格覆盖：契约、Mock 优先实现、热门推荐、语义推荐、关联推荐、策略路由、商品向量化准备、API 接线、测试和文档都已映射到具体任务。
 - 占位符扫描：计划避免了未完成标记，并包含具体文件路径、命令、代码片段和预期输出。
 - 类型一致性：`PersonalizedRequest`、`NeedTags`、`RecommendedProduct`、`RecommendationResult`、`top_n`、`related`、`extract_needs` 和 `strategies.recommend` 在各任务中使用一致的签名。
+- 过渡状态：Task 1 注明了新旧 `PersonalizedRequest` 的并存关系，Task 9 注明了删除旧本地类的时机。
