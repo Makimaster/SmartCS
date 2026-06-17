@@ -261,28 +261,6 @@ async def search(
     client = _get_client()
 
     def _search():
-        # 构建搜索参数
-        search_params = [
-            {
-                "data": [dense_vec],
-                "anns_field": FIELD_DENSE_VECTOR,
-                "param": {"metric_type": "COSINE", "params": {"ef": 128}},
-                "limit": top_k,
-            }
-        ]
-
-        # sparse 检索（如果有 sparse 向量）
-        if sparse_vec:
-            search_params.append(
-                {
-                    "data": [sparse_vec],
-                    "anns_field": FIELD_SPARSE_VECTOR,
-                    "param": {"metric_type": "IP"},
-                    "limit": top_k,
-                }
-            )
-
-        # 过滤条件
         filter_expr = None
         if category:
             filter_expr = f'{FIELD_CATEGORY} == "{category}"'
