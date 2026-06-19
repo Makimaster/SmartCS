@@ -49,7 +49,115 @@
 - 商品：`GET /products/search` · `GET /products/{id}`
 
 ### 模块 4 推荐 `/api/recommend`
-- `POST /personalized` · `GET /hot` · `GET /related/{product_id}`
+
+#### POST `/personalized`
+
+个性化推荐主入口，供 Agent Tool 和前端聊天页调用。
+
+请求体：
+
+```json
+{
+  "conversation_history": [
+    { "role": "user", "content": "有没有适合送女朋友的礼物，预算200左右" }
+  ],
+  "current_query": "有没有适合送女朋友的礼物，预算200左右",
+  "user_id": "u_10001",
+  "scene": "chat",
+  "limit": 5,
+  "category": null,
+  "price_min": null,
+  "price_max": null
+}
+```
+
+响应 `data`：
+
+```json
+{
+  "strategy": "semantic",
+  "reason": "根据你的预算和送礼场景，我优先挑选了几款适合送女朋友的精致礼品。",
+  "need_tags": {
+    "budget_min": 150,
+    "budget_max": 250,
+    "gender_target": null,
+    "age_group": null,
+    "style": "精致",
+    "scenario": "送礼",
+    "category_intent": "礼品",
+    "gift_for": "女朋友",
+    "must_have": [],
+    "avoid": []
+  },
+  "products": [
+    {
+      "product_id": 101,
+      "name": "香薰蜡烛礼盒",
+      "category": "礼品",
+      "price": 188,
+      "description": "小众香型，适合纪念日赠礼",
+      "tags": ["送女友", "精致", "治愈"],
+      "image_url": "https://example.com/products/101.png",
+      "score": 0.92,
+      "reason": "价格合适，风格贴合送礼需求"
+    }
+  ],
+  "debug_info": {
+    "fallback": false,
+    "retrieval_count": 20,
+    "filtered_count": 5,
+    "route_reason": "用户需求可结构化，使用语义推荐"
+  }
+}
+```
+
+#### GET `/hot?category=礼品&limit=10`
+
+热门推荐。`category` 可为空，`limit` 默认 10。
+
+响应 `data`：
+
+```json
+{
+  "products": [
+    {
+      "product_id": 102,
+      "name": "星黛露毛绒公仔",
+      "category": "礼品",
+      "price": 159,
+      "description": "高颜值毛绒公仔，适合女生和情侣送礼。",
+      "tags": ["送女友", "高颜值", "治愈"],
+      "image_url": "https://example.com/products/102.png",
+      "score": 5.98,
+      "reason": "近期销量 1180，评分 4.8，适合作为热门推荐。"
+    }
+  ]
+}
+```
+
+#### GET `/related/{product_id}?limit=5`
+
+关联推荐。用于“类似款”“搭配款”“买了这个还适合买什么”等场景。
+
+响应 `data`：
+
+```json
+{
+  "products": [
+    {
+      "product_id": 103,
+      "name": "定制刻字手链",
+      "category": "礼品",
+      "price": 129,
+      "description": "支持刻字，适合纪念日表达心意。",
+      "tags": ["送女友", "精致", "小众"],
+      "image_url": "https://example.com/products/103.png",
+      "score": 10.0,
+      "reason": "Mock 共购关系较强，适合作为搭配或相似推荐"
+    }
+  ]
+}
+```
 
 ### 模块 6 看板 `/api/dashboard`
 - `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions`
