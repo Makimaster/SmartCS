@@ -79,5 +79,32 @@ class LLMClient:
             if chunk.choices and chunk.choices[0].delta.content:
                 yield chunk.choices[0].delta.content
 
+    def is_configured(self) -> bool:
+        """LLM 是否已配置（有 API Key）。未配置时上层走降级逻辑。"""
+        return self._client is not None
+
+    async def chat_with_tools(
+        self,
+        messages: list[dict],
+        tools: list[dict],
+        temperature: float | None = None,
+    ):
+        """带工具调用（Function Calling）的对话。
+
+        返回 OpenAI 原始 message 对象，含 .content 与 .tool_calls，
+        供 Agent 编排器（模块5）驱动 ReAct 循环。
+        """
+        self._ensure_client()
+        params: dict = {
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "temperature": temperature
+            if temperature is not None
+            else settings.LLM_TEMPERATURE,
+        }
+        resp = await self._client.chat.completions.create(**params)
+        return resp.choices[0].message
+
 
 llm_client = LLMClient()

@@ -1,17 +1,85 @@
 """售后工单逻辑（模块 3.2）。"""
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import Ticket
 
-async def create(db: AsyncSession, **fields) -> int:
-    """创建工单，返回 ticket_id。TODO(模块3)。"""
-    raise NotImplementedError
+# 合法的售后类型
+VALID_TYPES = {"return", "exchange", "refund", "complaint"}
+
+# 售后政策（静态配置；可后续迁到数据库由后台维护）
+_POLICIES: dict[str, dict] = {
+    "return": {
+        "title": "退货政策",
+        "content": "支持 7 天无理由退货。商品需保持完好、不影响二次销售，赠品需一并退回。"
+        "非质量问题退货运费由买家承担，质量问题由商家承担。",
+    },
+    "exchange": {
+        "title": "换货政策",
+        "content": "签收后 7 天内可申请换货。同款不同规格可换，需商品完好。"
+        "质量问题换货运费由商家承担。",
+    },
+    "refund": {
+        "title": "退款政策",
+        "content": "未发货订单可随时申请全额退款；已签收订单需先申请退货，"
+        "退货验收通过后 1-3 个工作日内原路退回。",
+    },
+    "complaint": {
+        "title": "投诉处理",
+        "content": "投诉将在 24 小时内由人工客服跟进处理，请保留相关凭证。",
+    },
+}
+
+
+def _fmt_dt(value) -> str | None:
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+async def create(
+    db: AsyncSession,
+    user_id: int,
+    type: str,
+    description: str,
+    order_id: int | None = None,
+) -> int:
+    """创建售后工单，返回 ticket_id。type 非法时默认归为 complaint。"""
+    ticket_type = type if type in VALID_TYPES else "complaint"
+    ticket = Ticket(
+        order_id=order_id,
+        user_id=user_id,
+        type=ticket_type,
+        status="pending",
+        description=description,
+    )
+    db.add(ticket)
+    await db.commit()
+    await db.refresh(ticket)
+    return ticket.id
 
 
 async def get_progress(db: AsyncSession, ticket_id: int) -> dict | None:
-    """查询工单进度。TODO(模块3)。"""
-    raise NotImplementedError
+    """查询工单进度。工单不存在返回 None。"""
+    ticket = (
+        await db.execute(select(Ticket).where(Ticket.id == ticket_id))
+    ).scalar_one_or_none()
+    if ticket is None:
+        return None
+    return {
+        "ticket_id": ticket.id,
+        "order_id": ticket.order_id,
+        "user_id": ticket.user_id,
+        "type": ticket.type,
+        "status": ticket.status,
+        "description": ticket.description,
+        "created_at": _fmt_dt(ticket.created_at),
+    }
 
 
 async def get_policy(policy_type: str) -> dict:
-    """查询售后政策（退货条件、运费承担等）。TODO(模块3)。"""
-    raise NotImplementedError
+    """查询售后政策（退货条件、运费承担等）。未知类型返回提示。"""
+    return _POLICIES.get(
+        policy_type,
+        {"title": "未知政策", "content": "暂无该类型的售后政策，请咨询人工客服。"},
+    )
