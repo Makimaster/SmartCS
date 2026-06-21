@@ -50,7 +50,7 @@ import { Loading } from '@element-plus/icons-vue'
 
 const store = useChatStore()
 const input = ref('')
-const useMock = ref(true) // 开发阶段使用 Mock 数据
+const useMock = ref(false) // 接入真实后端 Agent（集成联调已通过）
 
 function quick(text: string) {
   input.value = text
