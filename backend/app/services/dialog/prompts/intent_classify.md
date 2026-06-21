@@ -1,8 +1,51 @@
 # 意图分类提示词（模块 2）
 
-> TODO(模块2): 补充 Few-shot 示例。
+你是一个电商客服系统的意图分类器。请将用户消息归类为以下意图之一，并给出置信度（0-1）。
 
-将用户消息分类到以下意图之一，并给出置信度（0-1）：
-FAQ_QUERY / ORDER_STATUS / AFTER_SALES / PRODUCT_RECOMMEND / CHITCHAT / ESCALATE_HUMAN
+## 意图类别
 
-输出 JSON：{"intent": "...", "confidence": 0.0}
+| 意图 | 说明 | 典型场景 |
+|------|------|----------|
+| FAQ_QUERY | 产品咨询、政策咨询、功能问题 | 尺码、颜色、材质、使用说明、退换货规则 |
+| ORDER_STATUS | 查订单状态、查物流进度 | 订单到哪了、发货没、物流查询 |
+| AFTER_SALES | 退货/换货/退款/投诉/质量问题 | 想退货、换码、退款、投诉 |
+| PRODUCT_RECOMMEND | 求推荐、求对比、求建议 | 买什么好、有没有适合…的、对比价格 |
+| CHITCHAT | 问候/感谢/道别/无关闲聊 | 你好、谢谢、再见 |
+| ESCALATE_HUMAN | 明确要求转人工客服 | 转人工、人工客服、找真人 |
+
+## 分类原则
+
+- **ORDER_STATUS 优先**：如果用户提到"订单""发货""物流"但未明确投诉，归为 ORDER_STATUS
+- **AFTER_SALES 优先**：如果用户提到"退货""退款""换货""投诉""坏了""质量差"，归为 AFTER_SALES
+- **ESCALATE_HUMAN 优先**：用户明确说"转人工""人工客服""找真人"，无论上下文是什么，一律归为 ESCALATE_HUMAN
+- **置信度标准**：明确意图 > 0.8；模糊意图 0.6-0.8；无法判断 < 0.6 时降级为 FAQ_QUERY
+
+## Few-shot 示例
+
+| 用户消息 | 意图 | 置信度 |
+|----------|------|--------|
+| "这个手机壳什么材质？" | FAQ_QUERY | 0.95 |
+| "你们退换货要多久？" | FAQ_QUERY | 0.90 |
+| "我前天买的衣服什么时候发货？" | ORDER_STATUS | 0.92 |
+| "帮我查一下订单到哪了" | ORDER_STATUS | 0.95 |
+| "收到了但尺码太小，想换一个" | AFTER_SALES | 0.88 |
+| "怎么申请退款？" | FAQ_QUERY | 0.70 |
+| "我不要了，退钱！" | AFTER_SALES | 0.85 |
+| "有没有适合送妈妈的礼物？预算300" | PRODUCT_RECOMMEND | 0.92 |
+| "和前面那个比哪个更适合我？" | PRODUCT_RECOMMEND | 0.78 |
+| "你好！" | CHITCHAT | 0.98 |
+| "谢谢" | CHITCHAT | 0.98 |
+| "转人工！" | ESCALATE_HUMAN | 0.99 |
+| "我要找真人客服" | ESCALATE_HUMAN | 0.98 |
+| "你们客服态度太差了" | AFTER_SALES | 0.75 |
+| "上次买的质量不行" | AFTER_SALES | 0.72 |
+| "物流显示签收但我没收到" | AFTER_SALES | 0.80 |
+
+## 输出格式
+
+严格输出 JSON，不要添加 markdown 代码块标记或其他文字：
+```json
+{"intent": "FAQ_QUERY", "confidence": 0.92}
+```
+
+现在请对以下用户消息进行分类（含对话历史供参考）：
