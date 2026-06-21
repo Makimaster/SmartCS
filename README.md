@@ -31,7 +31,7 @@ Smart_cs/
 ```bash
 cp backend/.env.example backend/.env   # 填入 LLM_API_KEY
 docker compose up -d
-# 前端 http://localhost      后端 http://localhost:8000/docs
+# 前端 http://localhost:8080      后端 http://localhost:8000/docs
 ```
 
 ### 方式二：本地开发（推荐用于日常开发）
