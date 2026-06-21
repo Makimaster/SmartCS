@@ -41,8 +41,26 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.7
 
     # ---- Embedding / Reranker ----
-    EMBEDDING_MODEL: str = "BAAI/bge-m3"
+    EMBEDDING_MODEL: str = "text-embedding-v3"  # DashScope 模型名（基于 BGE-M3）
+    EMBEDDING_API_KEY: str = ""                  # DashScope API Key，也可通过 DASHSCOPE_API_KEY 环境变量
+    EMBEDDING_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    EMBEDDING_DIM: int = 1024                    # dense 向量维度
+    EMBEDDING_BATCH_SIZE: int = 32               # 每批向量化条数
+    EMBEDDING_MAX_CONCURRENCY: int = 5           # 并发请求数上限
     RERANKER_MODEL: str = "BAAI/bge-reranker-v2-m3"
+    RERANK_API_KEY: str = ""                     # DashScope Rerank API Key（空则复用 EMBEDDING_API_KEY）
+
+    # ---- 检索 ----
+    MIN_RELEVANCE_SCORE: float = 0.3             # Reranker 最低相关性分数阈值（低于此值拒绝）
+    RAG_CACHE_TTL: int = 3600                    # Redis 检索结果缓存 TTL（秒），默认 1h
+    RRF_K: int = 60                              # RRF 融合参数 k
+    RETRIEVE_CANDIDATE_TOP_K: int = 20           # 两路检索各召回数量
+
+    # ---- 文件上传 ----
+    UPLOAD_DIR: str = "/tmp/smartcs_uploads"
+
+    # ---- HuggingFace ----
+    HF_ENDPOINT: str = "https://hf-mirror.com"
 
     # ---- 会话 ----
     SESSION_TTL_SECONDS: int = 1800  # 30 分钟
