@@ -298,7 +298,7 @@ async def search(
             collection_name=COLLECTION_NAME,
             data=[dense_vec],  # 主搜索用 dense
             anns_field=FIELD_DENSE_VECTOR,
-            param={"metric_type": "COSINE", "params": {"ef": 128}},
+            search_params={"metric_type": "COSINE", "params": {"ef": 128}},
             limit=top_k,
             filter=filter_expr,
             output_fields=[FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],
@@ -354,7 +354,7 @@ async def search_sparse(
             collection_name=COLLECTION_NAME,
             data=[sparse_vec],
             anns_field=FIELD_SPARSE_VECTOR,
-            param={"metric_type": "IP"},
+            search_params={"metric_type": "IP"},
             limit=top_k,
             filter=filter_expr,
             output_fields=[FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],
