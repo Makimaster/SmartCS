@@ -9,6 +9,7 @@ sse-starlette==2.2.1
 # ---- 数据库 ----
 sqlalchemy[asyncio]==2.0.36
 asyncpg==0.30.0
+psycopg2-binary==2.9.10  # scripts/seed_data.py 用同步驱动灌 Mock 数据
 alembic==1.14.0
 redis==5.2.1
 
