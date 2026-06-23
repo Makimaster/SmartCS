@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.pytest_cache_backend/
 .mypy_cache/
 
 # ---- 环境变量（含密钥，切勿提交）----
