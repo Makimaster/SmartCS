@@ -18,40 +18,54 @@ export interface SSEHandlers {
 }
 
 export async function streamChat(payload: ChatPayload, handlers: SSEHandlers) {
-  try {
-    const resp = await fetch('/api/chat/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    if (!resp.body) throw new Error('无响应流')
+  let retries = 0
+  const maxRetries = 3
+  const baseDelay = 1000
 
-    const reader = resp.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
+  async function attempt() {
+    try {
+      const resp = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!resp.body) throw new Error('无响应流')
 
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
+      const reader = resp.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
 
-      // SSE 以 \n\n 分隔事件
-      const parts = buffer.split('\n\n')
-      buffer = parts.pop() ?? ''
-      for (const part of parts) {
-        let event = 'message'
-        let data = ''
-        for (const line of part.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim()
-          else if (line.startsWith('data:')) data += line.slice(5).trim()
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() ?? ''
+        for (const part of parts) {
+          let event = 'message'
+          let data = ''
+          for (const line of part.split('\n')) {
+            if (line.startsWith('event:')) event = line.slice(6).trim()
+            else if (line.startsWith('data:')) data += line.slice(5).trim()
+          }
+          dispatch(event, data, handlers)
         }
-        dispatch(event, data, handlers)
       }
+    } catch (err) {
+      if (retries < maxRetries) {
+        retries++
+        const delay = baseDelay * Math.pow(2, retries - 1)
+        handlers.onError?.(`重连中 (${retries}/${maxRetries})...`)
+        await new Promise((r) => setTimeout(r, delay))
+        return attempt()
+      }
+      handlers.onError?.(err)
     }
-  } catch (err) {
-    handlers.onError?.(err)
   }
+
+  await attempt()
 }
 
 function dispatch(event: string, data: string, h: SSEHandlers) {
