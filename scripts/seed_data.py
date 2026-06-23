@@ -449,7 +449,7 @@ def seed():
 
     cur.close()
     conn.close()
-    print("✅ Mock 数据生成完成。")
+    print("[OK] Mock 数据生成完成。")
 
 
 if __name__ == "__main__":

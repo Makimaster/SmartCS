@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS shipments (
     updated_at         TIMESTAMPTZ DEFAULT now()
 );
 
+ALTER TABLE shipments
+ADD COLUMN IF NOT EXISTS tracks JSONB DEFAULT '[]'::jsonb;
+
 CREATE TABLE IF NOT EXISTS tickets (
     id              SERIAL PRIMARY KEY,
     order_id        INT REFERENCES orders(id),
