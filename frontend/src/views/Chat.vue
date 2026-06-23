@@ -8,14 +8,19 @@
         :key="i"
         :role="m.role"
         :content="m.content"
+        :products="m.products"
       />
-      <TypingIndicator v-if="store.streaming" />
+      <div v-if="store.toolStatus" class="tool-status">
+        <el-icon><Loading /></el-icon>
+        {{ store.toolStatus }}
+      </div>
+      <TypingIndicator v-if="store.streaming && !store.toolStatus" />
     </div>
 
     <div class="quick-actions">
       <el-button size="small" @click="quick('我要查订单')">查订单</el-button>
       <el-button size="small" @click="quick('我要退货')">我要退货</el-button>
-      <el-button size="small" @click="quick('有什么推荐')">最新推荐</el-button>
+      <el-button size="small" @click="quick('有什么优惠')">最新优惠</el-button>
     </div>
 
     <div class="chat-input">
@@ -27,6 +32,7 @@
         placeholder="请输入您的问题，Enter 发送 / Shift+Enter 换行"
         :disabled="store.streaming"
         @keydown.enter.exact.prevent="send"
+        @keydown.shift.enter.prevent.stop=""
       />
       <el-button type="primary" :loading="store.streaming" @click="send">发送</el-button>
     </div>
@@ -37,11 +43,14 @@
 import { ref } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { streamChat } from '@/api/chat'
+import { mockStreamChat } from '@/api/chat.mock'
 import ChatBubble from '@/components/ChatBubble.vue'
 import TypingIndicator from '@/components/TypingIndicator.vue'
+import { Loading } from '@element-plus/icons-vue'
 
 const store = useChatStore()
 const input = ref('')
+const useMock = ref(true) // 开发阶段使用 Mock 数据
 
 function quick(text: string) {
   input.value = text
@@ -55,15 +64,81 @@ async function send() {
   store.pushMessage({ role: 'user', content: text })
   store.pushMessage({ role: 'assistant', content: '' })
   store.streaming = true
+  store.clearToolStatus()
 
+  // 开发阶段优先使用 Mock 数据
+  if (useMock.value) {
+    await mockStreamChat(
+      { session_id: store.sessionId, message: text },
+      {
+        onThinking: (t) => {
+          store.setToolStatus(t)
+          store.appendToLast(`\n\n**${t}**\n`)
+        },
+        onToolCall: (t) => {
+          store.setToolStatus(t)
+          store.appendToLast(`\n\n> 🛠️ ${t}\n`)
+        },
+        onToken: (t) => {
+          store.clearToolStatus()
+          store.appendToLast(t)
+        },
+        onRecommend: (data) => {
+          store.clearToolStatus()
+          if (Array.isArray(data)) {
+            store.addProducts(data as any[])
+          }
+        },
+        onDone: () => {
+          store.clearToolStatus()
+          store.streaming = false
+        },
+        onError: (err) => {
+          store.clearToolStatus()
+          store.appendToLast('（连接出错，请稍后重试）')
+          store.streaming = false
+          console.error('Chat stream error:', err)
+        },
+      },
+    )
+    return
+  }
+
+  // 生产环境使用真实 API
   await streamChat(
     { session_id: store.sessionId, message: text },
     {
-      onToken: (t) => store.appendToLast(t),
-      onDone: () => (store.streaming = false),
-      onError: () => {
-        store.appendToLast('（连接出错，请稍后重试）')
+      onThinking: (t) => {
+        store.setToolStatus(t)
+        store.appendToLast(`\n\n**${t}**\n`)
+      },
+      onToolCall: (t) => {
+        store.setToolStatus(t)
+        store.appendToLast(`\n\n> 🛠️ ${t}\n`)
+      },
+      onToken: (t) => {
+        store.clearToolStatus()
+        store.appendToLast(t)
+      },
+      onRecommend: (data) => {
+        store.clearToolStatus()
+        if (Array.isArray(data)) {
+          store.addProducts(data as any[])
+        }
+      },
+      onDone: () => {
+        store.clearToolStatus()
         store.streaming = false
+      },
+      onError: (err) => {
+        store.clearToolStatus()
+        if (typeof err === 'string' && err.includes('重连中')) {
+          store.setToolStatus(err)
+        } else {
+          store.appendToLast('（连接出错，请稍后重试）')
+          store.streaming = false
+          console.error('Chat stream error:', err)
+        }
       },
     },
   )
@@ -91,6 +166,18 @@ async function send() {
   overflow-y: auto;
   padding: 16px;
   background: #f7f8fa;
+}
+.tool-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  color: #909399;
+  font-size: 14px;
+  margin-bottom: 12px;
 }
 .quick-actions {
   padding: 8px 16px;
