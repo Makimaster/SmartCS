@@ -1,5 +1,7 @@
 """上传应先按来源文件删除旧版本再入库，保证幂等（修复 #4）。"""
 import io
+import shutil
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -10,6 +12,9 @@ from app.services.knowledge import chunker
 
 def test_upload_deletes_old_before_insert(monkeypatch):
     calls: list[tuple] = []
+    upload_dir = Path(__file__).parent / "_tmp_uploads"
+    shutil.rmtree(upload_dir, ignore_errors=True)
+    monkeypatch.setattr(knowledge_api.settings, "UPLOAD_DIR", str(upload_dir))
 
     def fake_process(path, **kwargs):
         return [chunker.Chunk(
@@ -55,3 +60,4 @@ def test_upload_deletes_old_before_insert(monkeypatch):
     # delete_by_source 必须在 insert 之前调用，且针对正确的文件名
     assert [c[0] for c in calls] == ["delete", "insert"]
     assert calls[0] == ("delete", "faq.md")
+    shutil.rmtree(upload_dir, ignore_errors=True)
