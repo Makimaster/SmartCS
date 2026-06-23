@@ -14,6 +14,7 @@ alembic==1.14.0
 redis==5.2.1
 
 # ---- 向量库 / RAG ----
+setuptools==80.9.0
 pymilvus==2.5.3
 langchain==1.3.0
 langchain-community==0.4.1
