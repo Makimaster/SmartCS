@@ -19,6 +19,8 @@ from app.services.knowledge.query_optimizer import expand_query, rewrite_query
 
 logger = logging.getLogger(__name__)
 
+RERANK_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -280,7 +282,7 @@ async def rerank(query: str, docs: list[dict], top_k: int = 5) -> list[dict]:
 
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
-            "https://dashscope.aliyuncs.com/api/v1/services/rerank/rerank",
+            RERANK_ENDPOINT,
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
