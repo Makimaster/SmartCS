@@ -257,5 +257,17 @@
 }
 ```
 
+#### POST `/products/rebuild-embeddings`
+
+开发/运维辅助接口。用于从 PostgreSQL 的 `products` 表读取商品，调用 Embedding 服务生成向量，并写入 Milvus 的 `product_embeddings` 集合。该接口不面向普通用户聊天流程；初始化或商品数据批量更新后由开发者手动触发。
+
+响应 `data`：
+
+```json
+{
+  "rebuilt_count": 500
+}
+```
+
 ### 模块 6 看板 `/api/dashboard`
 - `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions`

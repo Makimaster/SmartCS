@@ -74,7 +74,7 @@ async def recommend(
             },
         )
 
-    semantic_result = await llm_recommender.recommend(req.conversation_history, limit=req.limit)
+    semantic_result = await llm_recommender.recommend(req.conversation_history, limit=req.limit, db=db)
     if semantic_result.products:
         return semantic_result
 

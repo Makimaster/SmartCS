@@ -6,6 +6,7 @@ import re
 
 from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult
 from app.services.recommend.mock_catalog import list_products
+from app.services.recommend import product_embedding
 from app.services.recommend.scoring import rank_by_tags
 
 
@@ -116,9 +117,54 @@ async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedT
     )
 
 
-async def recommend(conversation_history: list[ChatMessage | dict], limit: int = 5) -> RecommendationResult:
+def _build_search_query(text: str, needs: NeedTags) -> str:
+    parts = [
+        text,
+        needs.category_intent or "",
+        needs.scenario or "",
+        needs.style or "",
+        needs.gift_for or "",
+        " ".join(needs.must_have),
+    ]
+    return " ".join(part for part in parts if part).strip()
+
+
+async def recommend(
+    conversation_history: list[ChatMessage | dict],
+    limit: int = 5,
+    db: object | None = None,
+) -> RecommendationResult:
     """基于会话需求标签返回语义推荐结果。"""
+    text = _conversation_text(conversation_history)
     needs = await extract_needs(conversation_history)
+    if db is not None:
+        query = _build_search_query(text, needs)
+        vector_products = await product_embedding.search_products(
+            query=query,
+            limit=limit,
+            category=needs.category_intent,
+        )
+        if vector_products:
+            return RecommendationResult(
+                strategy="semantic",
+                reason="根据你的自然语言需求，我优先从真实商品向量库召回语义相近商品。",
+                need_tags=needs,
+                products=[
+                    product.model_copy(
+                        update={
+                            "reason": product.reason or "与当前需求语义相似，来自商品向量库召回。"
+                        }
+                    )
+                    for product in vector_products
+                ],
+                debug_info={
+                    "fallback": False,
+                    "retrieval_count": len(vector_products),
+                    "filtered_count": len(vector_products),
+                    "route_reason": "Milvus 商品向量语义召回",
+                },
+            )
+
     products = list_products(category=needs.category_intent)
     if not products:
         products = list_products()
