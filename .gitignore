@@ -24,6 +24,9 @@ package-lock.json
 .vscode/
 .DS_Store
 Thumbs.db
+AGENTS.md
+.claude/
+.agents/
 
 # ---- 数据 / 日志 ----
 *.log
