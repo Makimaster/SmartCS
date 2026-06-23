@@ -4,6 +4,7 @@
 """
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -65,6 +66,13 @@ class Settings(BaseSettings):
     # ---- 会话 ----
     SESSION_TTL_SECONDS: int = 1800  # 30 分钟
     MAX_DIALOG_TURNS: int = 10
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug(cls, value: object) -> object:
+        if isinstance(value, str) and value.lower() in {"release", "prod", "production"}:
+            return False
+        return value
 
     @property
     def database_url(self) -> str:
