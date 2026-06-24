@@ -1,13 +1,35 @@
-"""L2 会话理解推荐。
-
-当前迭代采用规则优先的需求提取和 Mock 商品检索，避免 LLM 未接入时阻塞演示。
-"""
+"""L2 会话理解推荐。"""
+import json
 import re
 
 from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult
+from app.services.llm.client import llm_client
 from app.services.recommend.mock_catalog import list_products
 from app.services.recommend import product_embedding
 from app.services.recommend.scoring import rank_by_tags
+
+
+NEED_EXTRACTION_PROMPT = """你是 SmartCS 的电商推荐需求理解器。
+请从用户最近的对话中提取结构化推荐需求，只输出 JSON。
+
+字段：
+- budget_min: 数字或 null
+- budget_max: 数字或 null
+- gender_target: 字符串或 null
+- age_group: 字符串或 null
+- style: 字符串或 null
+- scenario: 字符串或 null
+- category_intent: 字符串或 null
+- gift_for: 字符串或 null
+- must_have: 字符串数组
+- avoid: 字符串数组
+
+规则：
+- 不确定的字段输出 null 或空数组。
+- 不要编造用户没有表达的预算。
+- 用户表达送礼对象时优先写入 gift_for。
+- 用户表达宿舍、通勤、旅行、生日、纪念日等上下文时写入 scenario。
+"""
 
 
 def _conversation_text(conversation_history: list[ChatMessage | dict]) -> str:
@@ -52,9 +74,46 @@ def _extract_budget(text: str) -> tuple[float | None, float | None]:
     return max(0, value - spread), value + spread
 
 
-async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedTags:
-    """从会话中提取推荐需求标签。"""
-    text = _conversation_text(conversation_history)
+def _parse_json_response(text: str) -> dict:
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    match = re.search(r"```(?:json)?\s*\n?([\s\S]*?)\n?```", text)
+    if match:
+        try:
+            return json.loads(match.group(1))
+        except json.JSONDecodeError:
+            pass
+
+    match = re.search(r"\{[\s\S]*\}", text)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    raise ValueError(f"无法解析 LLM 返回的 JSON: {text[:200]}")
+
+
+def _normalize_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _to_float(value: object) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _rule_extract_needs(text: str) -> NeedTags:
     budget_min, budget_max = _extract_budget(text)
 
     gift_for = None
@@ -115,6 +174,74 @@ async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedT
         gift_for=gift_for,
         must_have=must_have,
     )
+
+
+async def _llm_extract_needs(
+    conversation_history: list[ChatMessage | dict],
+) -> NeedTags | None:
+    messages = [{"role": "system", "content": NEED_EXTRACTION_PROMPT}]
+    messages.extend(
+        {
+            "role": message.get("role", "user") if isinstance(message, dict) else message.role,
+            "content": message.get("content", "") if isinstance(message, dict) else message.content,
+        }
+        for message in conversation_history
+    )
+    response = await llm_client.chat(
+        messages,
+        temperature=0.1,
+        max_tokens=400,
+        response_format={"type": "json_object"},
+    )
+    parsed = _parse_json_response(response)
+    return NeedTags(
+        budget_min=_to_float(parsed.get("budget_min")),
+        budget_max=_to_float(parsed.get("budget_max")),
+        gender_target=parsed.get("gender_target") or None,
+        age_group=parsed.get("age_group") or None,
+        style=parsed.get("style") or None,
+        scenario=parsed.get("scenario") or None,
+        category_intent=parsed.get("category_intent") or None,
+        gift_for=parsed.get("gift_for") or None,
+        must_have=_normalize_list(parsed.get("must_have")),
+        avoid=_normalize_list(parsed.get("avoid")),
+    )
+
+
+def _merge_needs(rule_needs: NeedTags, llm_needs: NeedTags | None) -> NeedTags:
+    if llm_needs is None:
+        return rule_needs
+    return NeedTags(
+        budget_min=(
+            rule_needs.budget_min
+            if rule_needs.budget_min is not None
+            else llm_needs.budget_min
+        ),
+        budget_max=(
+            rule_needs.budget_max
+            if rule_needs.budget_max is not None
+            else llm_needs.budget_max
+        ),
+        gender_target=rule_needs.gender_target or llm_needs.gender_target,
+        age_group=rule_needs.age_group or llm_needs.age_group,
+        style=rule_needs.style or llm_needs.style,
+        scenario=rule_needs.scenario or llm_needs.scenario,
+        category_intent=rule_needs.category_intent or llm_needs.category_intent,
+        gift_for=rule_needs.gift_for or llm_needs.gift_for,
+        must_have=list(dict.fromkeys([*rule_needs.must_have, *llm_needs.must_have])),
+        avoid=list(dict.fromkeys([*rule_needs.avoid, *llm_needs.avoid])),
+    )
+
+
+async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedTags:
+    """规则优先，并用真实 LLM 补充隐含推荐需求。"""
+    text = _conversation_text(conversation_history)
+    rule_needs = _rule_extract_needs(text)
+    try:
+        llm_needs = await _llm_extract_needs(conversation_history)
+    except Exception:
+        llm_needs = None
+    return _merge_needs(rule_needs, llm_needs)
 
 
 def _build_search_query(text: str, needs: NeedTags) -> str:
