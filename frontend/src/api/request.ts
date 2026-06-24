@@ -6,7 +6,7 @@ const request = axios.create({
   timeout: 15000,
 })
 
-// 统一响应拦截：后端返回 {code, message, data}
+// 统一响应拦截：后端返回 {code, message, data}，自动解包取 data
 request.interceptors.response.use(
   (resp) => {
     const body = resp.data
@@ -14,7 +14,7 @@ request.interceptors.response.use(
       ElMessage.error(body.message || '请求失败')
       return Promise.reject(body)
     }
-    return body
+    return body && typeof body.code !== 'undefined' ? body.data : body
   },
   (err) => {
     ElMessage.error(err.message || '网络错误')

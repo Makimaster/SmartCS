@@ -10,4 +10,8 @@ export const businessApi = {
   getTicket: (ticketId: number) => request.get(`/business/ticket/${ticketId}`),
   searchProducts: (params: Record<string, unknown>) =>
     request.get('/business/products/search', { params }),
+  listTickets: (params: { status?: string; page?: number; size?: number }) =>
+    request.get('/business/tickets', { params }),
+  updateTicketStatus: (ticketId: number, status: string) =>
+    request.put(`/business/ticket/${ticketId}`, { status }),
 }

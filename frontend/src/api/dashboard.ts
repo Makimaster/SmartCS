@@ -7,4 +7,5 @@ export const dashboardApi = {
   intents: () => request.get('/dashboard/intents'),
   hotQuestions: (limit = 10) =>
     request.get('/dashboard/hot-questions', { params: { limit } }),
+  sentimentTrend: () => request.get('/dashboard/sentiment-trend'),
 }

@@ -1,66 +1,57 @@
-"""售后工单逻辑（模块 3.2）。
-
-- create / get_progress 与 PostgreSQL 交互
-- get_policy 是静态政策文案，供 Agent / 前端直接展示
-"""
+"""售后工单逻辑（模块 3.2）。"""
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BizError, NotFoundError
-from app.models.ticket import Ticket
+from app.models import Ticket, User
 
-# 工单类型与售后政策字典；模块 5 Agent 可直接把 content 念给用户。
-TICKET_TYPES = {"return", "exchange", "refund", "complaint"}
+# 合法的售后类型
+VALID_TYPES = {"return", "exchange", "refund", "complaint"}
 
-POLICIES: dict[str, dict] = {
+# 售后政策（静态配置；可后续迁到数据库由后台维护）
+_POLICIES: dict[str, dict] = {
     "return": {
         "title": "退货政策",
-        "content": "签收后 7 天内可申请无理由退货，商品需保持完好。"
-        "符合无理由退货条件的运费由买家承担；商品存在质量问题时由商家承担。",
-        "duration_days": 7,
-        "freight_bearer": "buyer",
+        "content": "支持 7 天无理由退货。商品需保持完好、不影响二次销售，赠品需一并退回。"
+        "非质量问题退货运费由买家承担，质量问题由商家承担。",
     },
     "exchange": {
         "title": "换货政策",
-        "content": "签收后 15 天内可申请换货（同款不同规格/颜色）。"
-        "质量问题运费由商家承担，其他情况由买家承担。",
-        "duration_days": 15,
-        "freight_bearer": "buyer",
+        "content": "签收后 7 天内可申请换货。同款不同规格可换，需商品完好。"
+        "质量问题换货运费由商家承担。",
     },
     "refund": {
         "title": "退款政策",
-        "content": "未发货订单可直接全额退款；已发货订单需先发起退货流程，"
-        "商家收到退货后 3 个工作日内原路退款。",
-        "duration_days": 3,
-        "freight_bearer": "n/a",
+        "content": "未发货订单可随时申请全额退款；已签收订单需先申请退货，"
+        "退货验收通过后 1-3 个工作日内原路退回。",
     },
     "complaint": {
         "title": "投诉处理",
-        "content": "投诉受理后 24 小时内由专属客服跟进，48 小时内给出处理方案。",
-        "duration_days": 2,
-        "freight_bearer": "n/a",
+        "content": "投诉将在 24 小时内由人工客服跟进处理，请保留相关凭证。",
     },
 }
 
 
-async def create(db: AsyncSession, **fields) -> int:
-    """创建工单，返回 ticket_id。
+def _fmt_dt(value) -> str | None:
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
-    必填：user_id、type；可选：order_id、description、sentiment_score。
-    """
-    ticket_type = fields.get("type")
-    if ticket_type not in TICKET_TYPES:
-        raise BizError(f"非法工单类型: {ticket_type}")
-    if "user_id" not in fields:
-        raise BizError("缺少必填字段 user_id")
 
+async def create(
+    db: AsyncSession,
+    user_id: int,
+    type: str,
+    description: str,
+    order_id: int | None = None,
+) -> int:
+    """创建售后工单，返回 ticket_id。type 非法时默认归为 complaint。"""
+    ticket_type = type if type in VALID_TYPES else "complaint"
     ticket = Ticket(
-        order_id=fields.get("order_id"),
-        user_id=fields["user_id"],
+        order_id=order_id,
+        user_id=user_id,
         type=ticket_type,
-        status=fields.get("status", "pending"),
-        description=fields.get("description"),
-        sentiment_score=fields.get("sentiment_score"),
+        status="pending",
+        description=description,
     )
     db.add(ticket)
     await db.commit()
@@ -69,12 +60,12 @@ async def create(db: AsyncSession, **fields) -> int:
 
 
 async def get_progress(db: AsyncSession, ticket_id: int) -> dict | None:
-    """查询工单进度。不存在时抛 NotFoundError。"""
-    stmt = select(Ticket).where(Ticket.id == ticket_id)
-    ticket = (await db.execute(stmt)).scalar_one_or_none()
+    """查询工单进度。工单不存在返回 None。"""
+    ticket = (
+        await db.execute(select(Ticket).where(Ticket.id == ticket_id))
+    ).scalar_one_or_none()
     if ticket is None:
-        raise NotFoundError(f"工单 {ticket_id} 不存在")
-
+        return None
     return {
         "ticket_id": ticket.id,
         "order_id": ticket.order_id,
@@ -82,17 +73,76 @@ async def get_progress(db: AsyncSession, ticket_id: int) -> dict | None:
         "type": ticket.type,
         "status": ticket.status,
         "description": ticket.description,
-        "sentiment_score": ticket.sentiment_score,
-        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
-        "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
+        "created_at": _fmt_dt(ticket.created_at),
     }
 
 
 async def get_policy(policy_type: str) -> dict:
-    """查询售后政策（退货条件、运费承担等）。
+    """查询售后政策（退货条件、运费承担等）。未知类型返回提示。"""
+    return _POLICIES.get(
+        policy_type,
+        {"title": "未知政策", "content": "暂无该类型的售后政策，请咨询人工客服。"},
+    )
 
-    无 DB 依赖，故 async 仅为保持接口风格统一。
-    """
-    if policy_type not in POLICIES:
-        raise NotFoundError(f"未知售后类型: {policy_type}")
-    return {"type": policy_type, **POLICIES[policy_type]}
+
+async def list_tickets(
+    db: AsyncSession,
+    status: str | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> dict:
+    """分页查询工单列表，支持按状态筛选。返回 {items, total, page, size}。"""
+    from sqlalchemy import func, select
+
+    conditions = []
+    if status and status != "all":
+        conditions.append(Ticket.status == status)
+
+    total = (
+        await db.execute(
+            select(func.count()).select_from(Ticket).where(*conditions)
+        )
+    ).scalar_one()
+
+    rows = (
+        (
+            await db.execute(
+                select(Ticket)
+                .where(*conditions)
+                .order_by(Ticket.created_at.desc())
+                .offset((max(1, page) - 1) * size)
+                .limit(size)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    items = []
+    for t in rows:
+        user_name = None
+        user_phone = None
+        if t.user_id:
+            user = (
+                await db.execute(select(User).where(User.id == t.user_id))
+            ).scalar_one_or_none()
+            if user:
+                user_name = user.name
+                user_phone = user.phone
+        item = {
+            "id": t.id,
+            "order_id": t.order_id,
+            "user_id": t.user_id,
+            "user_name": user_name or f"用户{t.user_id}",
+            "user_phone": user_phone or "",
+            "type": t.type,
+            "status": t.status,
+            "description": t.description,
+            "sentiment": t.sentiment_score or 3,
+            "summary": t.description or "",
+            "created_at": _fmt_dt(t.created_at),
+            "updated_at": _fmt_dt(t.updated_at),
+        }
+        items.append(item)
+
+    return {"items": items, "total": total, "page": page, "size": size}
