@@ -172,8 +172,9 @@ function openDetail(row: TicketItem) {
   detailVisible.value = true
 }
 
-function updateStatus(status: 'pending' | 'processing' | 'completed') {
+async function updateStatus(status: 'pending' | 'processing' | 'completed') {
   if (!currentTicket.value) return
+  await businessApi.updateTicketStatus(Number(currentTicket.value.id), status)
   ElMessage.success(`已${getStatusLabel(status)}`)
   currentTicket.value.status = status
   loadTickets()

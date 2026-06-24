@@ -5,10 +5,12 @@
 import logging
 import os
 import shutil
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, UploadFile
 from openai import AsyncOpenAI
+from pydantic import BaseModel
 
 from app.config import settings
 from app.core.response import ok
@@ -18,6 +20,46 @@ from app.services.knowledge import chunker, embedding, retriever, vector_store
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+class FAQItemRequest(BaseModel):
+    question: str
+    answer: str
+    category: str = "其他"
+
+
+def _serialize_record(record: dict) -> dict:
+    metadata = record.get(vector_store.FIELD_METADATA) or {}
+    return {
+        "id": record.get(vector_store.FIELD_ID) or metadata.get("id") or "",
+        "question": record.get(vector_store.FIELD_QUESTION, ""),
+        "answer": record.get(vector_store.FIELD_ANSWER, ""),
+        "category": record.get(vector_store.FIELD_CATEGORY, "其他"),
+        "metadata": metadata,
+    }
+
+
+async def _build_faq_record(doc_id: str, req: FAQItemRequest) -> dict:
+    text = f"问题：{req.question}\n答案：{req.answer}"
+    dense = (await embedding.embed_texts([text]))[0]["dense"]
+    try:
+        sparse = (await embedding.embed_sparse([text]))[0]
+    except Exception as e:
+        logger.warning("FAQ sparse 向量生成失败，降级为空: %s", e)
+        sparse = {}
+    return {
+        vector_store.FIELD_ID: doc_id,
+        vector_store.FIELD_QUESTION: req.question,
+        vector_store.FIELD_ANSWER: req.answer,
+        vector_store.FIELD_CATEGORY: req.category,
+        vector_store.FIELD_DENSE_VECTOR: dense,
+        vector_store.FIELD_SPARSE_VECTOR: sparse,
+        vector_store.FIELD_METADATA: {
+            "source_file": "manual",
+            "chunk_type": "faq",
+            "chunk_index": 0,
+        },
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -81,6 +123,47 @@ async def _infer_categories(texts: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 # 接口实现
 # ---------------------------------------------------------------------------
+
+@router.get("")
+async def list_knowledge(page: int = 1, size: int = 20, category: str | None = None):
+    """分页列出知识条目，供管理后台 FAQ 表格使用。"""
+    page = max(page, 1)
+    size = min(max(size, 1), 100)
+    result = await vector_store.list_items(
+        limit=size,
+        offset=(page - 1) * size,
+        category=category if category and category != "all" else None,
+    )
+    return ok(data={
+        "items": [_serialize_record(item) for item in result.get("items", [])],
+        "total": result.get("total", 0),
+        "page": page,
+        "size": size,
+    })
+
+
+@router.post("")
+async def create_knowledge(req: FAQItemRequest):
+    """新增单条 FAQ。"""
+    doc_id = str(uuid.uuid4())
+    record = await _build_faq_record(doc_id, req)
+    await vector_store.insert([record])
+    return ok(data=_serialize_record(record))
+
+
+@router.put("/{doc_id}")
+async def update_knowledge(doc_id: str, req: FAQItemRequest):
+    """更新单条 FAQ：删除旧向量后重新写入。"""
+    existing = await vector_store.get(doc_id)
+    if existing is None:
+        from app.core.exceptions import NotFoundError
+
+        raise NotFoundError(f"知识条目 {doc_id} 不存在")
+    await vector_store.delete(doc_id)
+    record = await _build_faq_record(doc_id, req)
+    await vector_store.insert([record])
+    return ok(data=_serialize_record(record))
+
 
 @router.post("/upload")
 async def upload_document(file: UploadFile):
@@ -181,7 +264,11 @@ async def delete_by_source(source_file: str):
 @router.get("/stats")
 async def knowledge_stats():
     """知识库统计：条目数、类目分布。"""
-    result = await vector_store.stats()
+    try:
+        result = await vector_store.stats()
+    except Exception as e:
+        logger.warning("知识库统计失败，返回空统计: %s", e)
+        result = {"total": 0, "by_category": {}, "error": str(e)}
     return ok(data=result)
 
 
