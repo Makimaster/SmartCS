@@ -77,8 +77,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { mockGetSettings, mockUpdateSettings } from '@/api/settings.mock'
-import type { SystemSettings } from '@/api/settings.mock'
+import { settingsApi, type SystemSettings } from '@/api/settings'
 
 const form = ref<SystemSettings>({
   temperature: 0.7,
@@ -88,13 +87,13 @@ const form = ref<SystemSettings>({
   recommend_count: 10,
 })
 
-onMounted(() => {
-  const settings = mockGetSettings()
+onMounted(async () => {
+  const settings = await settingsApi.get()
   form.value = { ...settings }
 })
 
-function saveSettings() {
-  mockUpdateSettings(form.value)
+async function saveSettings() {
+  await settingsApi.update(form.value)
   ElMessage.success('配置已保存')
 }
 </script>

@@ -27,6 +27,10 @@ class TicketCreateRequest(BaseModel):
     order_id: int | None = None
 
 
+class TicketStatusRequest(BaseModel):
+    status: str
+
+
 # ---- 订单 ----
 @router.post("/order/query")
 async def query_orders(req: OrderQueryRequest, db: AsyncSession = Depends(get_db)):
@@ -84,6 +88,19 @@ async def list_tickets(
 async def get_ticket(ticket_id: int, db: AsyncSession = Depends(get_db)):
     """查询工单进度。"""
     progress = await ticket_service.get_progress(db, ticket_id)
+    if progress is None:
+        raise NotFoundError(f"工单 {ticket_id} 不存在")
+    return ok(progress)
+
+
+@router.put("/ticket/{ticket_id}")
+async def update_ticket_status(
+    ticket_id: int,
+    req: TicketStatusRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """更新工单状态。"""
+    progress = await ticket_service.update_status(db, ticket_id, req.status)
     if progress is None:
         raise NotFoundError(f"工单 {ticket_id} 不存在")
     return ok(progress)

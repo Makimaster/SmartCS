@@ -22,6 +22,35 @@ async def test_create_invalid_type_falls_back(db):
     assert progress["type"] == "complaint"
 
 
+async def test_update_status(db):
+    ticket_id = await ticket_service.create(
+        db, user_id=db.seed["user_id"], type="refund", description="申请退款",
+    )
+
+    updated = await ticket_service.update_status(db, ticket_id, "processing")
+    assert updated is not None
+    assert updated["status"] == "processing"
+
+    progress = await ticket_service.get_progress(db, ticket_id)
+    assert progress["status"] == "processing"
+
+
+async def test_list_completed_status_includes_legacy_done(db):
+    ticket_id = await ticket_service.create(
+        db, user_id=db.seed["user_id"], type="return", description="已处理",
+    )
+    await ticket_service.update_status(db, ticket_id, "done")
+
+    result = await ticket_service.list_tickets(db, status="completed")
+
+    assert result["total"] == 1
+    assert result["items"][0]["status"] == "completed"
+
+
+async def test_update_missing_status(db):
+    assert await ticket_service.update_status(db, 99999, "processing") is None
+
+
 async def test_get_missing(db):
     assert await ticket_service.get_progress(db, 99999) is None
 
