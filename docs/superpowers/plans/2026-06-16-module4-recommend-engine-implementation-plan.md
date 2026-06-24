@@ -4,7 +4,7 @@
 
 **目标：** 构建一个 Mock 优先、具备企业级形态的推荐引擎，支持热门推荐、会话理解型语义推荐、关联商品推荐，并为 Agent 和前端集成提供稳定 API 契约。
 
-**架构：** API 层保持轻薄，只委托 `app.services.recommend` 完成业务逻辑。Pydantic Schema 定义稳定契约，Mock 商品目录保证在真实数据就绪前也能完成完整演示，策略路由负责在语义推荐、关联推荐和热门推荐之间选择，并提供安全兜底。该设计为 PostgreSQL 商品数据、Milvus 商品向量、LLM 需求提取和订单明细共现统计保留替换点。
+**架构：** API 层保持轻薄，只委托 `app.services.recommend` 完成业务逻辑。Pydantic Schema 定义稳定契约，Mock 商品目录保证在真实数据就绪前也能完成完整业务验证，策略路由负责在语义推荐、关联推荐和热门推荐之间选择，并提供安全兜底。该设计为 PostgreSQL 商品数据、Milvus 商品向量、LLM 需求提取和订单明细共现统计保留替换点。
 
 **技术栈：** FastAPI、Pydantic v2、SQLAlchemy async、pytest、pytest-asyncio、现有 `ok()` 响应封装、现有项目服务层结构。
 
@@ -57,7 +57,7 @@
 当前 Docker 相关基础是合理的：
 
 - Python 使用 `python:3.11-slim`，与项目规划的 Python 3.11 对齐。
-- PostgreSQL 使用 `postgres:16-alpine`，版本较新且适合课程项目和企业级原型。
+- PostgreSQL 使用 `postgres:16-alpine`，版本较新且适合企业级原型。
 - Redis 使用 `redis:7-alpine`，稳定且轻量。
 - Milvus 使用 `milvusdb/milvus:v2.5.3`，与 `backend/requirements.txt` 中 `pymilvus==2.5.3` 对齐。
 - FastAPI、Pydantic、SQLAlchemy、pytest、pytest-asyncio 已在 `backend/requirements.txt` 中声明，足够支撑模块 4 当前实现。
@@ -490,7 +490,7 @@ git commit -m "feat: 新增推荐模块 Schema 契约"
 from app.services.recommend.mock_catalog import MOCK_PRODUCTS, find_product, list_products
 
 
-def test_mock_catalog_has_enterprise_demo_coverage():
+def test_mock_catalog_has_enterprise_业务验证_coverage():
     categories = {item["category"] for item in MOCK_PRODUCTS}
 
     assert len(MOCK_PRODUCTS) >= 24
@@ -1195,7 +1195,7 @@ cd backend && pytest tests/recommend/test_need_extraction.py -v
 ```python
 """L2 会话理解推荐。
 
-当前迭代采用规则优先的需求提取和 Mock 商品检索，避免 LLM 未接入时阻塞演示。
+当前迭代采用规则优先的需求提取和 Mock 商品检索，避免 LLM 未接入时阻塞业务验证。
 """
 import re
 
@@ -2354,9 +2354,9 @@ git commit -m "docs: 完善推荐模块数据契约"
 
 ---
 
-## 任务 13：最终验证与演示场景
+## 任务 13：最终验证与验收场景
 
-> 执行记录（2026-06-23）：已完成本地测试、服务层演示和 Docker HTTP 集成验证。`pytest` 结果 `131 passed, 3 warnings`；服务层演示覆盖 semantic / popular / collaborative；Docker 后端健康检查返回 `status: ok`，推荐接口返回 `code: 0`、`data.strategy: semantic` 和 3 个商品。
+> 执行记录（2026-06-23）：已完成本地测试、服务层业务验证和 Docker HTTP 集成验证。`pytest` 结果 `131 passed, 3 warnings`；服务层业务验证覆盖 semantic / popular / collaborative；Docker 后端健康检查返回 `status: ok`，推荐接口返回 `code: 0`、`data.strategy: semantic` 和 3 个商品。
 
 **文件：**
 - 测试：全部后端测试
@@ -2383,7 +2383,7 @@ cd backend && pytest -v
 - `tests/recommend/test_recommend_api.py`
 - `tests/recommend/test_product_embedding.py`
 
-- [x] **步骤 2：通过直接服务调用验证演示场景**
+- [x] **步骤 2：通过直接服务调用验证验收场景**
 
 运行：
 
