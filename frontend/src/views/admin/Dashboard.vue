@@ -73,14 +73,14 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, onUnmounted } from 'vue'
 import * as echarts from 'echarts'
-import {
-  mockGetOverview,
-  mockGetTrends,
-  mockGetIntentDistribution,
-  mockGetHotQuestions,
-  mockGetSentimentTrend,
-} from '@/api/dashboard.mock'
-import type { OverviewStats } from '@/api/dashboard.mock'
+import { dashboardApi } from '@/api/dashboard'
+
+interface OverviewStats {
+  today_conversations: number
+  auto_solve_rate: number
+  avg_response_time: number
+  satisfaction_score: number
+}
 
 const MessageSquareIcon = 'ChatDotRound'
 const CheckCircleIcon = 'CircleCheck'
@@ -110,72 +110,52 @@ function formatTime(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
-function loadData() {
-  stats.value = mockGetOverview()
-  renderTrendChart()
-  renderIntentChart()
-  renderHotQuestionsChart()
-  renderSentimentChart()
+async function loadData() {
+  const [overviewRes, trendRes, intentRes, hotRes, sentimentRes] = await Promise.all([
+    dashboardApi.overview(),
+    dashboardApi.trends(timeRange.value),
+    dashboardApi.intents(),
+    dashboardApi.hotQuestions(10),
+    dashboardApi.sentimentTrend(),
+  ])
+  // axios interceptor 已解包，直接取值
+  stats.value = overviewRes as unknown as OverviewStats
+  renderTrendChart((trendRes as any).labels, (trendRes as any).values)
+  renderIntentChart((intentRes as any).distribution || [])
+  renderHotQuestionsChart((hotRes as any).questions || [])
+  renderSentimentChart((sentimentRes as any).labels, (sentimentRes as any).scores)
 }
 
-function renderTrendChart() {
+function renderTrendChart(labels: string[], values: number[]) {
   if (!trendChartRef.value) return
   if (!trendChart) {
     trendChart = echarts.init(trendChartRef.value)
   }
-  const data = mockGetTrends(timeRange.value)
   trendChart.setOption({
-    tooltip: {
-      trigger: 'axis',
-      formatter: '{b}: {c} 次对话',
-    },
-    grid: {
-      left: '3%',
-      right: '4%',
-      bottom: '3%',
-      containLabel: true,
-    },
+    tooltip: { trigger: 'axis', formatter: '{b}: {c} 次对话' },
+    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
     xAxis: {
       type: 'category',
-      data: data.labels,
-      axisLabel: {
-        interval: timeRange.value === 'hour' ? 2 : 0,
-        rotate: timeRange.value === 'hour' ? 45 : 0,
-      },
+      data: labels,
+      axisLabel: { interval: timeRange.value === 'hour' ? 2 : 0, rotate: timeRange.value === 'hour' ? 45 : 0 },
     },
-    yAxis: {
-      type: 'value',
-      name: '对话量',
-    },
-    series: [
-      {
-        data: data.values,
-        type: 'line',
-        smooth: true,
-        areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(64, 158, 255, 0.3)' },
-            { offset: 1, color: 'rgba(64, 158, 255, 0.05)' },
-          ]),
-        },
-        lineStyle: {
-          color: '#409eff',
-          width: 2,
-        },
-        itemStyle: {
-          color: '#409eff',
-        },
-      },
-    ],
+    yAxis: { type: 'value', name: '对话量' },
+    series: [{
+      data: values,
+      type: 'line',
+      smooth: true,
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(64, 158, 255, 0.3)' }, { offset: 1, color: 'rgba(64, 158, 255, 0.05)' }]) },
+      lineStyle: { color: '#409eff', width: 2 },
+      itemStyle: { color: '#409eff' },
+    }],
   })
 }
 
-function renderIntentChart() {
+function renderIntentChart(data: { name: string; value: number }[]) {
   if (!intentChartRef.value) return
   if (!intentChart) {
     intentChart = echarts.init(intentChartRef.value)
   }
-  const data = mockGetIntentDistribution()
   intentChart.setOption({
     tooltip: {
       trigger: 'item',
@@ -218,12 +198,11 @@ function renderIntentChart() {
   })
 }
 
-function renderHotQuestionsChart() {
+function renderHotQuestionsChart(data: { question: string; count: number }[]) {
   if (!hotQuestionsChartRef.value) return
   if (!hotQuestionsChart) {
     hotQuestionsChart = echarts.init(hotQuestionsChartRef.value)
   }
-  const data = mockGetHotQuestions(10)
   hotQuestionsChart.setOption({
     tooltip: {
       trigger: 'axis',
@@ -268,12 +247,11 @@ function renderHotQuestionsChart() {
   })
 }
 
-function renderSentimentChart() {
+function renderSentimentChart(labels: string[], scores: number[]) {
   if (!sentimentChartRef.value) return
   if (!sentimentChart) {
     sentimentChart = echarts.init(sentimentChartRef.value)
   }
-  const data = mockGetSentimentTrend()
   sentimentChart.setOption({
     tooltip: {
       trigger: 'axis',
@@ -287,7 +265,7 @@ function renderSentimentChart() {
     },
     xAxis: {
       type: 'category',
-      data: data.labels,
+      data: labels,
       axisLabel: {
         interval: 2,
         rotate: 45,
@@ -301,7 +279,7 @@ function renderSentimentChart() {
     },
     series: [
       {
-        data: data.scores,
+        data: scores,
         type: 'line',
         smooth: true,
         lineStyle: {

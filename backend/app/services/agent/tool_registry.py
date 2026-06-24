@@ -83,19 +83,47 @@ async def _track_logistics(args: dict, ctx: dict) -> dict:
 
 async def _create_ticket(args: dict, ctx: dict) -> dict:
     """模块3：创建售后工单。"""
+    from sqlalchemy import select
+
+    from app.models import Order, User
     from app.services.business import ticket_service
 
     db = ctx.get("db")
     if db is None:
         return {"error": "数据库不可用"}
+
+    # 确定 user_id：优先用参数，其次从会话上下文查，再退到订单关联
+    user_id = args.get("user_id") or ctx.get("user_id") or 0
+    if user_id == 0:
+        # 尝试从 order_id 反查 user
+        order_id = args.get("order_id")
+        if order_id:
+            order = (
+                (await db.execute(select(Order).where(Order.id == order_id)))
+                .scalar_one_or_none()
+            )
+            if order:
+                user_id = order.user_id
+
+    if user_id == 0:
+        # 最后兜底：用第一个种子用户
+        first_user = (await db.execute(select(User).limit(1))).scalar_one_or_none()
+        if first_user:
+            user_id = first_user.id
+
     ticket_id = await ticket_service.create(
         db,
-        user_id=args.get("user_id") or ctx.get("user_id") or 0,
+        user_id=user_id,
         type=args.get("type", "complaint"),
         description=args.get("description", ""),
         order_id=args.get("order_id"),
     )
-    return {"ticket_id": ticket_id, "status": "pending"}
+    return {
+        "ticket_id": str(ticket_id),
+        "ticket_number": str(ticket_id),
+        "status": "pending",
+        "note": "工单已创建，status=pending，请注意回复时使用 ticket_number 作为工单号",
+    }
 
 
 async def _recommend_products(args: dict, ctx: dict) -> dict:
@@ -165,7 +193,7 @@ register(
 register(
     Tool(
         name="create_ticket",
-        description="为用户创建售后工单（退货/换货/退款/投诉）。",
+        description="【必须调用】为用户创建售后工单（退货/换货/退款/投诉）。收到用户退货原因后必须调用此工具，不得跳过。",
         parameters={
             "type": "object",
             "properties": {

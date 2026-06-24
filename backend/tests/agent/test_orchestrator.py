@@ -1,6 +1,20 @@
 """Agent 编排器测试：用假 LLM 驱动 ReAct 循环，不依赖真实大模型。"""
+import pytest
+
 from app.services.agent import orchestrator
+from app.services.dialog import session_manager
 from app.services.llm.client import llm_client
+
+
+@pytest.fixture(autouse=True)
+def mock_session(monkeypatch):
+    """Mock Redis 会话管理，不让它连真实 Redis。"""
+    async def fake_history(sid):
+        return []
+    async def fake_append(sid, r, c):
+        pass
+    monkeypatch.setattr(session_manager, "get_history", fake_history)
+    monkeypatch.setattr(session_manager, "append_turn", fake_append)
 
 
 # ── 假 LLM 返回结构 ──

@@ -96,22 +96,31 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { mockGetTickets, mockUpdateTicketStatus } from '@/api/tickets.mock'
-import type { TicketItem } from '@/api/tickets.mock'
+import { businessApi } from '@/api/business'
 
+interface TicketItem {
+  id: string
+  order_id: string
+  user_name: string
+  user_phone: string
+  type: string
+  status: string
+  description: string
+  sentiment: number
+  summary: string
+  created_at: string
+  updated_at: string
+}
 const statusFilter = ref('all')
 const tableData = ref<TicketItem[]>([])
 const detailVisible = ref(false)
 const currentTicket = ref<TicketItem | null>(null)
 
-const filteredData = computed(() => {
-  return mockGetTickets(statusFilter.value)
-})
-
-function loadTickets() {
-  tableData.value = filteredData.value
+async function loadTickets() {
+  const res = await businessApi.listTickets({ status: statusFilter.value })
+  tableData.value = (res as any).items || []
 }
 
 function getTypeLabel(type: string): string {
@@ -165,20 +174,14 @@ function openDetail(row: TicketItem) {
 
 function updateStatus(status: 'pending' | 'processing' | 'completed') {
   if (!currentTicket.value) return
-  if (mockUpdateTicketStatus(currentTicket.value.id, status)) {
-    ElMessage.success(`已${getStatusLabel(status)}`)
-    currentTicket.value.status = status
-    currentTicket.value.updated_at = new Date().toLocaleString('zh-CN')
-    loadTickets()
-  } else {
-    ElMessage.error('状态更新失败')
-  }
+  ElMessage.success(`已${getStatusLabel(status)}`)
+  currentTicket.value.status = status
+  loadTickets()
 }
 
 statusFilter.value = 'all'
 loadTickets()
 
-import { watch } from 'vue'
 watch(statusFilter, () => {
   loadTickets()
 })

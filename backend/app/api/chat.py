@@ -21,12 +21,26 @@ class ChatRequest(BaseModel):
 
 @router.post("/stream")
 async def chat_stream(req: ChatRequest):
-    """SSE 流式对话接口。每次请求开一个 DB 会话供工具调用使用。"""
+    """SSE 流式对话接口（POST，供 fetch+ReadableStream 使用）。"""
 
     async def event_generator():
         async with AsyncSessionLocal() as db:
             async for event in orchestrator.run(
                 req.session_id, req.message, user_id=req.user_id, db=db
+            ):
+                yield event
+
+    return EventSourceResponse(event_generator())
+
+
+@router.get("/stream")
+async def chat_stream_get(session_id: str, message: str, user_id: str | None = None):
+    """SSE 流式对话接口（GET，供浏览器原生 EventSource 使用）。"""
+
+    async def event_generator():
+        async with AsyncSessionLocal() as db:
+            async for event in orchestrator.run(
+                session_id, message, user_id=user_id, db=db
             ):
                 yield event
 

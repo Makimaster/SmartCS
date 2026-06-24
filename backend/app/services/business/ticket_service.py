@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Ticket
+from app.models import Ticket, User
 
 # 合法的售后类型
 VALID_TYPES = {"return", "exchange", "refund", "complaint"}
@@ -83,3 +83,66 @@ async def get_policy(policy_type: str) -> dict:
         policy_type,
         {"title": "未知政策", "content": "暂无该类型的售后政策，请咨询人工客服。"},
     )
+
+
+async def list_tickets(
+    db: AsyncSession,
+    status: str | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> dict:
+    """分页查询工单列表，支持按状态筛选。返回 {items, total, page, size}。"""
+    from sqlalchemy import func, select
+
+    conditions = []
+    if status and status != "all":
+        conditions.append(Ticket.status == status)
+
+    total = (
+        await db.execute(
+            select(func.count()).select_from(Ticket).where(*conditions)
+        )
+    ).scalar_one()
+
+    rows = (
+        (
+            await db.execute(
+                select(Ticket)
+                .where(*conditions)
+                .order_by(Ticket.created_at.desc())
+                .offset((max(1, page) - 1) * size)
+                .limit(size)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    items = []
+    for t in rows:
+        user_name = None
+        user_phone = None
+        if t.user_id:
+            user = (
+                await db.execute(select(User).where(User.id == t.user_id))
+            ).scalar_one_or_none()
+            if user:
+                user_name = user.name
+                user_phone = user.phone
+        item = {
+            "id": t.id,
+            "order_id": t.order_id,
+            "user_id": t.user_id,
+            "user_name": user_name or f"用户{t.user_id}",
+            "user_phone": user_phone or "",
+            "type": t.type,
+            "status": t.status,
+            "description": t.description,
+            "sentiment": t.sentiment_score or 3,
+            "summary": t.description or "",
+            "created_at": _fmt_dt(t.created_at),
+            "updated_at": _fmt_dt(t.updated_at),
+        }
+        items.append(item)
+
+    return {"items": items, "total": total, "page": page, "size": size}
