@@ -68,6 +68,18 @@ async def create_ticket(req: TicketCreateRequest, db: AsyncSession = Depends(get
     return ok({"ticket_id": ticket_id, "status": "pending"})
 
 
+@router.get("/tickets")
+async def list_tickets(
+    status: str | None = None,
+    page: int = 1,
+    size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    """工单列表（分页 + 状态筛选）。"""
+    result = await ticket_service.list_tickets(db, status=status, page=page, size=size)
+    return ok(result)
+
+
 @router.get("/ticket/{ticket_id}")
 async def get_ticket(ticket_id: int, db: AsyncSession = Depends(get_db)):
     """查询工单进度。"""

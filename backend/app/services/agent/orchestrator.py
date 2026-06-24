@@ -8,10 +8,13 @@
 """
 import json
 import logging
+import re
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+from app.config import settings
 from app.services.agent import tool_executor, tool_registry
+from app.services.dialog import session_manager
 from app.services.llm.client import llm_client
 
 logger = logging.getLogger("smartcs")
@@ -25,14 +28,23 @@ def _done(session_id: str) -> dict:
     return {"event": "done", "data": json.dumps({"session_id": session_id})}
 
 
+def _clean_response(text: str) -> str:
+    """清理 LLM 回复中的工具调用细节。"""
+    text = re.sub(r'[（(]\s*(调用|calling|using)\s*\w+\s*[）)]\s*', '', text)
+    return text.strip()
+
+
 async def run(
     session_id: str,
     message: str,
     user_id: str | None = None,
     db=None,
-    history: list[dict] | None = None,
 ) -> AsyncGenerator[dict, None]:
-    """Agent 主循环，yield SSE 事件。"""
+    """Agent 主循环，yield SSE 事件。
+
+    自动管理会话历史（从 Redis 加载、追加、保存），
+    支持多轮对话记忆。
+    """
     # ── 降级：未配置 LLM ──
     if not llm_client.is_configured():
         msg = "（演示模式：后端未配置 LLM_API_KEY，无法调用大模型。请在 backend/.env 配置后重试。）"
@@ -41,22 +53,27 @@ async def run(
         yield _done(session_id)
         return
 
+    # ── 加载历史 + 构造消息 ──
+    history = await session_manager.get_history(session_id)
     messages: list[dict] = [{"role": "system", "content": _SYSTEM_PROMPT}]
-    if history:
-        messages.extend(history)
+    messages.extend(history)
     messages.append({"role": "user", "content": message})
+
+    # 记录用户消息到会话
+    await session_manager.append_turn(session_id, "user", message)
 
     tools = tool_registry.get_tool_specs()
     ctx = {"db": db, "session_id": session_id, "user_id": user_id}
 
     for _loop in range(tool_executor.MAX_TOOL_LOOPS):
-        yield {"event": "thinking", "data": "正在思考..."}
-
         try:
             assistant_msg = await llm_client.chat_with_tools(messages, tools)
         except Exception as e:  # noqa: BLE001
             logger.exception("LLM 调用失败: %s", e)
-            yield {"event": "token", "data": "系统繁忙，请稍后再试。"}
+            err_text = "系统繁忙，请稍后再试。"
+            await session_manager.append_turn(session_id, "assistant", err_text)
+            for ch in err_text:
+                yield {"event": "token", "data": ch}
             yield _done(session_id)
             return
 
@@ -64,7 +81,9 @@ async def run(
 
         # ── 没有工具调用 → 最终回复 ──
         if not tool_calls:
-            content = assistant_msg.content or ""
+            content = _clean_response(assistant_msg.content or "")
+            if content:
+                await session_manager.append_turn(session_id, "assistant", content)
             for ch in content:
                 yield {"event": "token", "data": ch}
             yield _done(session_id)
@@ -115,6 +134,7 @@ async def run(
 
     # ── 超过最大轮数 → 降级转人工 ──
     tip = "抱歉，这个问题有点复杂，正在为您转接人工客服。"
+    await session_manager.append_turn(session_id, "assistant", tip)
     for ch in tip:
         yield {"event": "token", "data": ch}
     yield {"event": "escalate", "data": json.dumps({"reason": "超过最大推理轮数"}, ensure_ascii=False)}

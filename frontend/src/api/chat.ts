@@ -1,5 +1,5 @@
-// SSE 流式对话（模块 6 对接模块 5 的 /api/chat/stream）。
-// 注意：原生 EventSource 只支持 GET，这里用 fetch + ReadableStream 解析 SSE。
+// SSE 流式对话（浏览器原生 EventSource，最稳的 SSE 方案）。
+// 打包 URL 参数到 GET 请求，由 EventSource 自动处理流式解析 / 断线重连。
 
 export interface ChatPayload {
   session_id: string
@@ -17,78 +17,32 @@ export interface SSEHandlers {
   onError?: (err: unknown) => void
 }
 
-export async function streamChat(payload: ChatPayload, handlers: SSEHandlers) {
-  let retries = 0
-  const maxRetries = 3
-  const baseDelay = 1000
+export function streamChat(payload: ChatPayload, handlers: SSEHandlers): () => void {
+  const params = new URLSearchParams({
+    session_id: payload.session_id,
+    message: payload.message,
+  })
+  if (payload.user_id) params.set('user_id', payload.user_id)
 
-  async function attempt() {
-    try {
-      const resp = await fetch('/api/chat/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!resp.body) throw new Error('无响应流')
+  const url = `/api/chat/stream?${params.toString()}`
+  const source = new EventSource(url)
 
-      const reader = resp.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-
-        const parts = buffer.split('\n\n')
-        buffer = parts.pop() ?? ''
-        for (const part of parts) {
-          let event = 'message'
-          let data = ''
-          for (const line of part.split('\n')) {
-            if (line.startsWith('event:')) event = line.slice(6).trim()
-            else if (line.startsWith('data:')) data += line.slice(5).trim()
-          }
-          dispatch(event, data, handlers)
-        }
-      }
-    } catch (err) {
-      if (retries < maxRetries) {
-        retries++
-        const delay = baseDelay * Math.pow(2, retries - 1)
-        handlers.onError?.(`重连中 (${retries}/${maxRetries})...`)
-        await new Promise((r) => setTimeout(r, delay))
-        return attempt()
-      }
-      handlers.onError?.(err)
-    }
+  source.addEventListener('thinking', (e) => handlers.onThinking?.(e.data))
+  source.addEventListener('tool_call', (e) => handlers.onToolCall?.(e.data))
+  source.addEventListener('token', (e) => handlers.onToken?.(e.data))
+  source.addEventListener('recommend', (e) => handlers.onRecommend?.(safeParse(e.data)))
+  source.addEventListener('escalate', (e) => handlers.onEscalate?.(safeParse(e.data)))
+  source.addEventListener('done', (e) => {
+    handlers.onDone?.(safeParse(e.data))
+    source.close()
+  })
+  source.onerror = () => {
+    source.close()
+    handlers.onError?.(new Error('SSE 连接异常'))
   }
 
-  await attempt()
-}
-
-function dispatch(event: string, data: string, h: SSEHandlers) {
-  switch (event) {
-    case 'thinking':
-      h.onThinking?.(data)
-      break
-    case 'tool_call':
-      h.onToolCall?.(data)
-      break
-    case 'token':
-      h.onToken?.(data)
-      break
-    case 'recommend':
-      h.onRecommend?.(safeParse(data))
-      break
-    case 'escalate':
-      h.onEscalate?.(safeParse(data))
-      break
-    case 'done':
-      h.onDone?.(safeParse(data))
-      break
-  }
+  // 返回 abort 函数，方便上层取消请求
+  return () => source.close()
 }
 
 function safeParse(s: string): unknown {

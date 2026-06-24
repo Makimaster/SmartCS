@@ -1,8 +1,25 @@
 <template>
   <div class="chat-page">
-    <header class="chat-header">🛒 SmartCS 智能客服</header>
+    <header class="chat-header">
+      <div class="header-left">
+        <div class="avatar">🤖</div>
+        <div>
+          <div class="header-title">SmartCS 智能客服</div>
+          <div class="header-subtitle">在线 · 已接入人工辅助</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="badge">AI</span>
+      </div>
+    </header>
 
-    <div class="chat-body">
+    <div class="chat-body" ref="bodyRef">
+      <div v-if="store.messages.length === 0" class="welcome">
+        <div class="welcome-icon">🛒</div>
+        <div class="welcome-title">您好！我是小智</div>
+        <div class="welcome-desc">我可以帮您查订单、退换货、推荐商品，随时问我～</div>
+      </div>
+
       <ChatBubble
         v-for="(m, i) in store.messages"
         :key="i"
@@ -11,30 +28,34 @@
         :products="m.products"
       />
       <div v-if="store.toolStatus" class="tool-status">
-        <el-icon><Loading /></el-icon>
+        <el-icon class="is-loading"><Loading /></el-icon>
         {{ store.toolStatus }}
       </div>
       <TypingIndicator v-if="store.streaming && !store.toolStatus" />
     </div>
 
-    <div class="quick-actions">
-      <el-button size="small" @click="quick('我要查订单')">查订单</el-button>
-      <el-button size="small" @click="quick('我要退货')">我要退货</el-button>
-      <el-button size="small" @click="quick('有什么优惠')">最新优惠</el-button>
+    <div class="quick-actions" v-if="store.messages.length === 0">
+      <button class="quick-btn" @click="quick('我要查订单')">📦 查订单</button>
+      <button class="quick-btn" @click="quick('我要退货')">🔄 我要退货</button>
+      <button class="quick-btn" @click="quick('有什么推荐')">🎁 商品推荐</button>
     </div>
 
     <div class="chat-input">
-      <el-input
-        v-model="input"
-        type="textarea"
-        :rows="2"
-        resize="none"
-        placeholder="请输入您的问题，Enter 发送 / Shift+Enter 换行"
-        :disabled="store.streaming"
-        @keydown.enter.exact.prevent="send"
-        @keydown.shift.enter.prevent.stop=""
-      />
-      <el-button type="primary" :loading="store.streaming" @click="send">发送</el-button>
+      <div class="input-wrapper">
+        <textarea
+          v-model="input"
+          :rows="1"
+          placeholder="请输入您的问题..."
+          :disabled="store.streaming"
+          @keydown.enter.exact.prevent="send"
+          @keydown.shift.enter.prevent.stop=""
+          @input="autoResize"
+        ></textarea>
+        <button class="send-btn" :class="{ active: input.trim() }" :disabled="!input.trim() || store.streaming" @click="send">
+          <svg v-if="!store.streaming" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          <el-icon v-else class="is-loading"><Loading /></el-icon>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -50,14 +71,21 @@ import { Loading } from '@element-plus/icons-vue'
 
 const store = useChatStore()
 const input = ref('')
-const useMock = ref(false) // 接入真实后端 Agent（集成联调已通过）
+const bodyRef = ref<HTMLElement | null>(null)
+const useMock = ref(false)
+
+function autoResize(e: Event) {
+  const el = e.target as HTMLTextAreaElement
+  el.style.height = 'auto'
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px'
+}
 
 function quick(text: string) {
   input.value = text
   send()
 }
 
-async function send() {
+function send() {
   const text = input.value.trim()
   if (!text || store.streaming) return
   input.value = ''
@@ -66,80 +94,34 @@ async function send() {
   store.streaming = true
   store.clearToolStatus()
 
-  // 开发阶段优先使用 Mock 数据
+  setTimeout(() => {
+    bodyRef.value?.scrollTo({ top: bodyRef.value.scrollHeight, behavior: 'smooth' })
+  }, 50)
+
   if (useMock.value) {
-    await mockStreamChat(
+    mockStreamChat(
       { session_id: store.sessionId, message: text },
       {
-        onThinking: (t) => {
-          store.setToolStatus(t)
-          store.appendToLast(`\n\n**${t}**\n`)
-        },
-        onToolCall: (t) => {
-          store.setToolStatus(t)
-          store.appendToLast(`\n\n> 🛠️ ${t}\n`)
-        },
-        onToken: (t) => {
-          store.clearToolStatus()
-          store.appendToLast(t)
-        },
-        onRecommend: (data) => {
-          store.clearToolStatus()
-          if (Array.isArray(data)) {
-            store.addProducts(data as any[])
-          }
-        },
-        onDone: () => {
-          store.clearToolStatus()
-          store.streaming = false
-        },
-        onError: (err) => {
-          store.clearToolStatus()
-          store.appendToLast('（连接出错，请稍后重试）')
-          store.streaming = false
-          console.error('Chat stream error:', err)
-        },
+        onThinking: (t) => { store.setToolStatus(t); store.appendToLast(`\n\n**${t}**\n`) },
+        onToolCall: (t) => { store.setToolStatus(t) },
+        onToken: (t) => { store.clearToolStatus(); store.appendToLast(t) },
+        onRecommend: (data) => { store.clearToolStatus(); if (Array.isArray(data)) store.addProducts(data as any[]) },
+        onDone: () => { store.clearToolStatus(); store.streaming = false },
+        onError: (err) => { store.clearToolStatus(); store.appendToLast('（连接出错）'); store.streaming = false; console.error(err) },
       },
     )
     return
   }
 
-  // 生产环境使用真实 API
-  await streamChat(
+  streamChat(
     { session_id: store.sessionId, message: text },
     {
-      onThinking: (t) => {
-        store.setToolStatus(t)
-        store.appendToLast(`\n\n**${t}**\n`)
-      },
-      onToolCall: (t) => {
-        store.setToolStatus(t)
-        store.appendToLast(`\n\n> 🛠️ ${t}\n`)
-      },
-      onToken: (t) => {
-        store.clearToolStatus()
-        store.appendToLast(t)
-      },
-      onRecommend: (data) => {
-        store.clearToolStatus()
-        if (Array.isArray(data)) {
-          store.addProducts(data as any[])
-        }
-      },
-      onDone: () => {
-        store.clearToolStatus()
-        store.streaming = false
-      },
-      onError: (err) => {
-        store.clearToolStatus()
-        if (typeof err === 'string' && err.includes('重连中')) {
-          store.setToolStatus(err)
-        } else {
-          store.appendToLast('（连接出错，请稍后重试）')
-          store.streaming = false
-          console.error('Chat stream error:', err)
-        }
-      },
+      onThinking: (t) => { store.setToolStatus(t); store.appendToLast(`\n\n**${t}**\n`) },
+      onToolCall: (t) => { store.setToolStatus(t) },
+      onToken: (t) => { store.clearToolStatus(); store.appendToLast(t) },
+      onRecommend: (data) => { store.clearToolStatus(); if (Array.isArray(data)) store.addProducts(data as any[]) },
+      onDone: () => { store.clearToolStatus(); store.streaming = false },
+      onError: () => { store.clearToolStatus(); store.appendToLast('（连接出错，请稍后重试）'); store.streaming = false },
     },
   )
 }
@@ -150,45 +132,186 @@ async function send() {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  max-width: 720px;
+  max-width: 800px;
   margin: 0 auto;
-  border-left: 1px solid #eee;
-  border-right: 1px solid #eee;
+  background: #f5f7fa;
 }
+
+/* ===== 头部 ===== */
 .chat-header {
-  padding: 16px;
-  font-weight: 600;
-  background: #409eff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #409eff 0%, #337ecc 100%);
   color: #fff;
+  flex-shrink: 0;
 }
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+}
+.header-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.header-subtitle {
+  font-size: 12px;
+  opacity: 0.8;
+  margin-top: 2px;
+}
+.badge {
+  font-size: 11px;
+  background: rgba(255,255,255,0.25);
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+/* ===== 消息区 ===== */
 .chat-body {
   flex: 1;
   overflow-y: auto;
-  padding: 16px;
-  background: #f7f8fa;
+  padding: 20px;
+  background: #f5f7fa;
 }
+.chat-body::-webkit-scrollbar {
+  width: 4px;
+}
+.chat-body::-webkit-scrollbar-thumb {
+  background: #dcdfe6;
+  border-radius: 2px;
+}
+
+/* ===== 欢迎区域 ===== */
+.welcome {
+  text-align: center;
+  padding: 60px 20px 40px;
+}
+.welcome-icon {
+  font-size: 56px;
+  margin-bottom: 16px;
+}
+.welcome-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #303133;
+  margin-bottom: 8px;
+}
+.welcome-desc {
+  font-size: 14px;
+  color: #909399;
+  line-height: 1.6;
+}
+
+/* ===== 工具调用状态 ===== */
 .tool-status {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: #fff;
-  border: 1px solid #ebeef5;
+  padding: 10px 14px;
+  background: #ecf5ff;
+  border: 1px solid #d9ecff;
   border-radius: 8px;
-  color: #909399;
-  font-size: 14px;
+  color: #409eff;
+  font-size: 13px;
   margin-bottom: 12px;
 }
+
+/* ===== 快捷操作 ===== */
 .quick-actions {
-  padding: 8px 16px;
   display: flex;
-  gap: 8px;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px 16px;
+  flex-shrink: 0;
 }
+.quick-btn {
+  padding: 8px 18px;
+  border: 1px solid #e4e7ed;
+  border-radius: 20px;
+  background: #fff;
+  color: #606266;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.quick-btn:hover {
+  border-color: #409eff;
+  color: #409eff;
+  background: #ecf5ff;
+}
+
+/* ===== 输入区 ===== */
 .chat-input {
+  padding: 12px 20px 20px;
+  background: #fff;
+  border-top: 1px solid #e4e7ed;
+  flex-shrink: 0;
+}
+.input-wrapper {
   display: flex;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid #eee;
   align-items: flex-end;
+  gap: 10px;
+  background: #f5f7fa;
+  border: 1px solid #e4e7ed;
+  border-radius: 12px;
+  padding: 8px 8px 8px 16px;
+  transition: border-color 0.2s;
+}
+.input-wrapper:focus-within {
+  border-color: #409eff;
+  box-shadow: 0 0 0 2px rgba(64,158,255,0.15);
+}
+.input-wrapper textarea {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: #303133;
+  resize: none;
+  font-family: inherit;
+  line-height: 1.5;
+  max-height: 120px;
+}
+.input-wrapper textarea::placeholder {
+  color: #c0c4cc;
+}
+.send-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: none;
+  background: #e4e7ed;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.send-btn.active {
+  background: #409eff;
+}
+.send-btn.active:hover {
+  background: #337ecc;
+}
+.send-btn:disabled {
+  cursor: not-allowed;
 }
 </style>
