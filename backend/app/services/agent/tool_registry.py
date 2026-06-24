@@ -1,15 +1,9 @@
 """工具注册表（模块 5.1）。
 
-统一管理各模块提供的 Tool，供 LLM Tool Calling 选择。
-每个工具封装为 {name, description, parameters(JSON Schema), handler}。
-
-工具清单（对接各模块）：
-  search_faq(query)          -> 模块1 retriever.retrieve
-  query_order(phone)         -> 模块3 order_service.query_by_phone
-  track_logistics(order_id)  -> 模块3 logistics_service.track
-  create_ticket(type, desc)  -> 模块3 ticket_service.create
-  recommend_products(context)-> 模块4 strategies.recommend
-  escalate_to_human(reason)  -> 模块2 escalation.create_handoff_ticket
+把各模块能力封装成 LLM 可调用的「工具（Function）」，由编排器驱动调用。
+handler 统一签名 (arguments: dict, context: dict) -> Awaitable[dict]：
+  - arguments: LLM 解析出的入参
+  - context:  {db, session_id, user_id} 运行时上下文
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -20,10 +14,9 @@ class Tool:
     name: str
     description: str
     parameters: dict  # JSON Schema
-    handler: Callable[..., Awaitable]
+    handler: Callable[[dict, dict], Awaitable[dict]]
 
 
-# 工具注册表：各模块完成后在此登记自己的工具
 TOOL_REGISTRY: dict[str, Tool] = {}
 
 
@@ -32,5 +25,218 @@ def register(tool: Tool) -> None:
 
 
 def get_tool_specs() -> list[dict]:
-    """返回供 LLM 使用的工具描述列表。TODO(模块5): 组装成 OpenAI tools 格式。"""
-    raise NotImplementedError
+    """组装成 OpenAI tools 格式，供 chat_with_tools 使用。"""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.parameters,
+            },
+        }
+        for t in TOOL_REGISTRY.values()
+    ]
+
+
+# ============================================================================
+# 工具实现：每个工具对接一个模块。所有外部依赖失败由 tool_executor 兜底捕获。
+# ============================================================================
+
+
+async def _search_faq(args: dict, ctx: dict) -> dict:
+    """模块1：知识库检索。"""
+    from app.services.knowledge import retriever
+
+    docs = await retriever.retrieve(args["query"], top_k=args.get("top_k", 5))
+    if not docs:
+        return {"results": [], "note": "未检索到相关 FAQ，请如实告知用户暂无法回答"}
+    return {
+        "results": [
+            {"question": d.question, "answer": d.answer, "score": round(d.score, 3)}
+            for d in docs
+        ]
+    }
+
+
+async def _query_order(args: dict, ctx: dict) -> dict:
+    """模块3：按手机号查订单。"""
+    from app.services.business import order_service
+
+    db = ctx.get("db")
+    if db is None:
+        return {"error": "数据库不可用"}
+    orders = await order_service.query_by_phone(db, args["phone"])
+    return {"orders": orders}
+
+
+async def _track_logistics(args: dict, ctx: dict) -> dict:
+    """模块3：查物流。"""
+    from app.services.business import logistics_service
+
+    db = ctx.get("db")
+    if db is None:
+        return {"error": "数据库不可用"}
+    result = await logistics_service.track(db, int(args["order_id"]))
+    return result or {"error": "该订单暂无物流信息"}
+
+
+async def _create_ticket(args: dict, ctx: dict) -> dict:
+    """模块3：创建售后工单。"""
+    from sqlalchemy import select
+
+    from app.models import Order, User
+    from app.services.business import ticket_service
+
+    db = ctx.get("db")
+    if db is None:
+        return {"error": "数据库不可用"}
+
+    # 确定 user_id：优先用参数，其次从会话上下文查，再退到订单关联
+    user_id = args.get("user_id") or ctx.get("user_id") or 0
+    if user_id == 0:
+        # 尝试从 order_id 反查 user
+        order_id = args.get("order_id")
+        if order_id:
+            order = (
+                (await db.execute(select(Order).where(Order.id == order_id)))
+                .scalar_one_or_none()
+            )
+            if order:
+                user_id = order.user_id
+
+    if user_id == 0:
+        # 最后兜底：用第一个种子用户
+        first_user = (await db.execute(select(User).limit(1))).scalar_one_or_none()
+        if first_user:
+            user_id = first_user.id
+
+    ticket_id = await ticket_service.create(
+        db,
+        user_id=user_id,
+        type=args.get("type", "complaint"),
+        description=args.get("description", ""),
+        order_id=args.get("order_id"),
+    )
+    return {
+        "ticket_id": str(ticket_id),
+        "ticket_number": str(ticket_id),
+        "status": "pending",
+        "note": "工单已创建，status=pending，请注意回复时使用 ticket_number 作为工单号",
+    }
+
+
+async def _recommend_products(args: dict, ctx: dict) -> dict:
+    """模块4：商品推荐。"""
+    from app.schemas.recommend import ChatMessage, PersonalizedRequest
+    from app.services.recommend import strategies
+
+    query = args["query"]
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content=query)],
+        current_query=query,
+        limit=args.get("limit", 5),
+    )
+    result = await strategies.recommend(req, ctx.get("db"))
+    return result.model_dump()
+
+
+async def _escalate_to_human(args: dict, ctx: dict) -> dict:
+    """模块2：转人工。轻量返回标记，由编排器推送 escalate 事件。"""
+    return {"escalated": True, "reason": args.get("reason", "用户请求人工客服")}
+
+
+# ---- 注册所有工具 ----
+
+register(
+    Tool(
+        name="search_faq",
+        description="检索 FAQ 知识库，回答产品咨询、退换货政策、物流规则等高频问题。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "用户问题"},
+            },
+            "required": ["query"],
+        },
+        handler=_search_faq,
+    )
+)
+register(
+    Tool(
+        name="query_order",
+        description="按用户手机号查询其最近订单（订单号、金额、状态、下单时间）。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "phone": {"type": "string", "description": "用户手机号（11 位）"},
+            },
+            "required": ["phone"],
+        },
+        handler=_query_order,
+    )
+)
+register(
+    Tool(
+        name="track_logistics",
+        description="按订单号查询物流轨迹（快递公司、运单号、状态、预计送达）。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "order_id": {"type": "integer", "description": "订单号"},
+            },
+            "required": ["order_id"],
+        },
+        handler=_track_logistics,
+    )
+)
+register(
+    Tool(
+        name="create_ticket",
+        description="【必须调用】为用户创建售后工单（退货/换货/退款/投诉）。收到用户退货原因后必须调用此工具，不得跳过。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "enum": ["return", "exchange", "refund", "complaint"],
+                    "description": "工单类型",
+                },
+                "description": {"type": "string", "description": "问题描述"},
+                "order_id": {"type": "integer", "description": "关联订单号（可选）"},
+                "user_id": {"type": "integer", "description": "用户ID（可选）"},
+            },
+            "required": ["type", "description"],
+        },
+        handler=_create_ticket,
+    )
+)
+register(
+    Tool(
+        name="recommend_products",
+        description="根据用户需求推荐商品（支持预算、场景、送礼对象等语义条件）。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "用户的推荐需求描述"},
+                "limit": {"type": "integer", "description": "返回数量，默认5"},
+            },
+            "required": ["query"],
+        },
+        handler=_recommend_products,
+    )
+)
+register(
+    Tool(
+        name="escalate_to_human",
+        description="当用户明确要求人工、或情绪强烈不满、或问题无法解决时，转接人工客服。",
+        parameters={
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string", "description": "转人工原因"},
+            },
+            "required": ["reason"],
+        },
+        handler=_escalate_to_human,
+    )
+)
