@@ -32,14 +32,24 @@ class TicketStatusRequest(BaseModel):
 
 
 # ---- 订单 ----
-@router.post("/order/query")
+@router.post(
+    "/order/query",
+    name="手机号查询订单",
+    summary="手机号查询订单",
+    description="根据用户手机号查询最近订单，返回手机号和订单列表。",
+)
 async def query_orders(req: OrderQueryRequest, db: AsyncSession = Depends(get_db)):
     """按手机号查询最近订单。"""
     orders = await order_service.query_by_phone(db, req.phone)
     return ok({"phone": req.phone, "orders": orders})
 
 
-@router.get("/order/{order_id}")
+@router.get(
+    "/order/{order_id}",
+    name="订单详情",
+    summary="订单详情",
+    description="根据订单 ID 查询单个订单详情，包含用户、金额、状态和商品明细。",
+)
 async def get_order(order_id: int, db: AsyncSession = Depends(get_db)):
     """单订单详情。"""
     detail = await order_service.get_detail(db, order_id)
@@ -49,7 +59,12 @@ async def get_order(order_id: int, db: AsyncSession = Depends(get_db)):
 
 
 # ---- 物流 ----
-@router.get("/logistics/{order_id}")
+@router.get(
+    "/logistics/{order_id}",
+    name="物流轨迹",
+    summary="物流轨迹",
+    description="根据订单 ID 查询物流公司、运单号和物流轨迹节点。",
+)
 async def track_logistics(order_id: int, db: AsyncSession = Depends(get_db)):
     """物流轨迹。"""
     result = await logistics_service.track(db, order_id)
@@ -59,7 +74,12 @@ async def track_logistics(order_id: int, db: AsyncSession = Depends(get_db)):
 
 
 # ---- 售后 ----
-@router.post("/ticket/create")
+@router.post(
+    "/ticket/create",
+    name="创建售后工单",
+    summary="创建售后工单",
+    description="根据用户、订单、售后类型和问题描述创建售后工单。",
+)
 async def create_ticket(req: TicketCreateRequest, db: AsyncSession = Depends(get_db)):
     """创建售后工单。"""
     ticket_id = await ticket_service.create(
@@ -72,7 +92,12 @@ async def create_ticket(req: TicketCreateRequest, db: AsyncSession = Depends(get
     return ok({"ticket_id": ticket_id, "status": "pending"})
 
 
-@router.get("/tickets")
+@router.get(
+    "/tickets",
+    name="工单列表",
+    summary="工单列表",
+    description="分页查询售后工单列表，支持按状态筛选。",
+)
 async def list_tickets(
     status: str | None = None,
     page: int = 1,
@@ -84,7 +109,12 @@ async def list_tickets(
     return ok(result)
 
 
-@router.get("/ticket/{ticket_id}")
+@router.get(
+    "/ticket/{ticket_id}",
+    name="工单详情",
+    summary="工单详情",
+    description="根据工单 ID 查询售后工单进度和详情。",
+)
 async def get_ticket(ticket_id: int, db: AsyncSession = Depends(get_db)):
     """查询工单进度。"""
     progress = await ticket_service.get_progress(db, ticket_id)
@@ -93,7 +123,12 @@ async def get_ticket(ticket_id: int, db: AsyncSession = Depends(get_db)):
     return ok(progress)
 
 
-@router.put("/ticket/{ticket_id}")
+@router.put(
+    "/ticket/{ticket_id}",
+    name="更新工单状态",
+    summary="更新工单状态",
+    description="根据工单 ID 更新售后工单状态，供人工客服后台流转使用。",
+)
 async def update_ticket_status(
     ticket_id: int,
     req: TicketStatusRequest,
@@ -106,14 +141,24 @@ async def update_ticket_status(
     return ok(progress)
 
 
-@router.get("/ticket/policy/{type}")
+@router.get(
+    "/ticket/policy/{type}",
+    name="售后政策",
+    summary="售后政策",
+    description="根据售后类型查询退货、换货、退款或投诉处理政策。",
+)
 async def get_policy(type: str):
     """查询售后政策。"""
     return ok(await ticket_service.get_policy(type))
 
 
 # ---- 商品 ----
-@router.get("/products/search")
+@router.get(
+    "/products/search",
+    name="商品搜索",
+    summary="商品搜索",
+    description="按关键词、类目和价格区间分页搜索商品。",
+)
 async def search_products(
     keyword: str = "",
     category: str = "",
@@ -136,7 +181,12 @@ async def search_products(
     return ok(result)
 
 
-@router.get("/products/{product_id}")
+@router.get(
+    "/products/{product_id}",
+    name="商品详情",
+    summary="商品详情",
+    description="根据商品 ID 查询商品名称、类目、价格、库存、销量和描述。",
+)
 async def get_product(product_id: int, db: AsyncSession = Depends(get_db)):
     """商品详情。"""
     detail = await product_service.get_detail(db, product_id)

@@ -91,7 +91,7 @@ services:
   frontend:
     build: ./frontend
     ports:
-      # Docker 演示端口；本地 Vite 开发仍使用 5173
+      # Docker 部署端口；本地 Vite 开发仍使用 5173
       - "8080:80"
     depends_on:
       - backend

@@ -5,6 +5,14 @@
       <el-button type="primary" @click="saveSettings">保存配置</el-button>
     </div>
 
+    <el-alert
+      class="settings-alert"
+      type="warning"
+      show-icon
+      :closable="false"
+      title="当前配置保存为后端进程内状态，服务重启后恢复默认；企业级版本应接入数据库或配置中心并标注生效范围。"
+    />
+
     <el-card title="模型参数" class="config-card">
       <el-form :model="form" label-width="150px">
         <el-form-item label="Temperature（温度）">
@@ -106,6 +114,9 @@ async function saveSettings() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 20px;
+}
+.settings-alert {
   margin-bottom: 20px;
 }
 .config-card {

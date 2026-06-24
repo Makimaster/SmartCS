@@ -175,7 +175,7 @@ function openDetail(row: TicketItem) {
 async function updateStatus(status: 'pending' | 'processing' | 'completed') {
   if (!currentTicket.value) return
   await businessApi.updateTicketStatus(Number(currentTicket.value.id), status)
-  ElMessage.success(`已${getStatusLabel(status)}`)
+  ElMessage.success(status === 'completed' ? '已完成处理' : '已接单处理')
   currentTicket.value.status = status
   loadTickets()
 }

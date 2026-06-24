@@ -20,9 +20,16 @@
 { "items": [], "total": 0, "page": 1, "size": 20 }
 ```
 
-## 三、SSE 流式对话（POST /api/chat/stream）
+## 三、SSE 流式对话（POST /api/chat/stream 与 GET /api/chat/stream）
 
-入参：`{ "session_id": "string", "message": "string", "user_id": "string?" }`
+两种接口返回相同的 SSE 事件流，区别只是调用方式：
+
+- `POST /api/chat/stream`：请求体入参，适合 `fetch + ReadableStream` 或非浏览器客户端。
+- `GET /api/chat/stream`：URL query 入参，适合浏览器原生 `EventSource`。当前前端聊天页使用该方式。
+
+POST 入参：`{ "session_id": "string", "message": "string", "user_id": "string?" }`
+
+GET query：`session_id=string&message=string&user_id=string?`
 
 事件流（`event:` + `data:`）：
 
@@ -270,4 +277,15 @@
 ```
 
 ### 模块 6 看板 `/api/dashboard`
-- `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions`
+- `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions` · `GET /sentiment-trend`
+
+当前看板为联调口径，部分指标来自订单、工单、Redis 会话统计或兜底估算：
+
+- 今日对话量：当前用今日订单数近似。
+- 自动解决率：当前用订单数与工单数估算。
+- 平均响应时间：当前用订单创建/更新时间差估算。
+- 满意度：当前用商品销量估算。
+- 热点问题：当前用热销商品生成问题列表。
+- 情感趋势：优先读取 Redis 会话情感分，无数据时返回兜底趋势。
+
+企业级真实运营口径需要接入会话、消息、意图、工具调用、情感、满意度和转人工事件表后替换上述估算。

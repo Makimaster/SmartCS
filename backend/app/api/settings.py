@@ -18,13 +18,23 @@ class SystemSettings(BaseModel):
 _settings = SystemSettings()
 
 
-@router.get("")
+@router.get(
+    "",
+    name="读取系统配置",
+    summary="读取系统配置",
+    description="读取当前系统配置，包括模型温度、top_p、最大 token、转人工阈值和推荐数量。",
+)
 async def get_settings():
     """读取当前系统配置。"""
     return ok(data=_settings.model_dump())
 
 
-@router.put("")
+@router.put(
+    "",
+    name="更新系统配置",
+    summary="更新系统配置",
+    description="更新当前系统配置；当前为进程内配置，服务重启后恢复默认值。",
+)
 async def update_settings(req: SystemSettings):
     """更新系统配置。当前为进程内配置，重启后恢复默认。"""
     global _settings
