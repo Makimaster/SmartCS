@@ -6,6 +6,7 @@ from app.models import Ticket, User
 
 # 合法的售后类型
 VALID_TYPES = {"return", "exchange", "refund", "complaint"}
+VALID_STATUSES = {"pending", "processing", "completed", "done"}
 
 # 售后政策（静态配置；可后续迁到数据库由后台维护）
 _POLICIES: dict[str, dict] = {
@@ -35,6 +36,16 @@ def _fmt_dt(value) -> str | None:
     if value is None:
         return None
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def _normalize_status(value: str | None) -> str | None:
+    if value == "done":
+        return "completed"
+    return value
+
+
+def _storage_status(value: str) -> str:
+    return "done" if value == "completed" else value
 
 
 async def create(
@@ -71,10 +82,23 @@ async def get_progress(db: AsyncSession, ticket_id: int) -> dict | None:
         "order_id": ticket.order_id,
         "user_id": ticket.user_id,
         "type": ticket.type,
-        "status": ticket.status,
+        "status": _normalize_status(ticket.status),
         "description": ticket.description,
         "created_at": _fmt_dt(ticket.created_at),
     }
+
+
+async def update_status(db: AsyncSession, ticket_id: int, status: str) -> dict | None:
+    """更新工单状态。工单不存在返回 None。"""
+    ticket = (
+        await db.execute(select(Ticket).where(Ticket.id == ticket_id))
+    ).scalar_one_or_none()
+    if ticket is None:
+        return None
+    ticket.status = _storage_status(status if status in VALID_STATUSES else "processing")
+    await db.commit()
+    await db.refresh(ticket)
+    return await get_progress(db, ticket_id)
 
 
 async def get_policy(policy_type: str) -> dict:
@@ -96,7 +120,10 @@ async def list_tickets(
 
     conditions = []
     if status and status != "all":
-        conditions.append(Ticket.status == status)
+        if status == "completed":
+            conditions.append(Ticket.status.in_(["completed", "done"]))
+        else:
+            conditions.append(Ticket.status == status)
 
     total = (
         await db.execute(
@@ -136,7 +163,7 @@ async def list_tickets(
             "user_name": user_name or f"用户{t.user_id}",
             "user_phone": user_phone or "",
             "type": t.type,
-            "status": t.status,
+            "status": _normalize_status(t.status),
             "description": t.description,
             "sentiment": t.sentiment_score or 3,
             "summary": t.description or "",

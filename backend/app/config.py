@@ -4,6 +4,7 @@
 """
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,13 +42,13 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.7
 
     # ---- Embedding / Reranker ----
-    EMBEDDING_MODEL: str = "text-embedding-v3"  # DashScope 模型名（基于 BGE-M3）
+    EMBEDDING_MODEL: str = "text-embedding-v4"  # DashScope / 百炼文本向量模型名
     EMBEDDING_API_KEY: str = ""                  # DashScope API Key，也可通过 DASHSCOPE_API_KEY 环境变量
     EMBEDDING_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     EMBEDDING_DIM: int = 1024                    # dense 向量维度
     EMBEDDING_BATCH_SIZE: int = 32               # 每批向量化条数
     EMBEDDING_MAX_CONCURRENCY: int = 5           # 并发请求数上限
-    RERANKER_MODEL: str = "BAAI/bge-reranker-v2-m3"
+    RERANKER_MODEL: str = "gte-rerank-v2"
     RERANK_API_KEY: str = ""                     # DashScope Rerank API Key（空则复用 EMBEDDING_API_KEY）
 
     # ---- 检索 ----
@@ -65,6 +66,13 @@ class Settings(BaseSettings):
     # ---- 会话 ----
     SESSION_TTL_SECONDS: int = 1800  # 30 分钟
     MAX_DIALOG_TURNS: int = 10
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug(cls, value: object) -> object:
+        if isinstance(value, str) and value.lower() in {"release", "prod", "production"}:
+            return False
+        return value
 
     @property
     def database_url(self) -> str:

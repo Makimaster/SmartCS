@@ -215,6 +215,7 @@ async def insert(records: list[dict]) -> int:
 
     def _insert():
         client.insert(collection_name=COLLECTION_NAME, data=records)
+        client.flush(collection_name=COLLECTION_NAME)
         return len(records)
 
     try:
@@ -235,6 +236,7 @@ async def delete(doc_id: str) -> bool:
             collection_name=COLLECTION_NAME,
             filter=f'{FIELD_ID} == "{doc_id}"',
         )
+        client.flush(collection_name=COLLECTION_NAME)
         return True
 
     try:
@@ -272,6 +274,57 @@ async def delete_by_source(source_file: str) -> int:
         return 0
 
 
+async def get(doc_id: str) -> dict | None:
+    """按 id 查询单条知识条目。"""
+    client = _get_client()
+
+    def _get():
+        result = client.query(
+            collection_name=COLLECTION_NAME,
+            filter=f'{FIELD_ID} == "{doc_id}"',
+            output_fields=[FIELD_ID, FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],
+        )
+        return result[0] if result else None
+
+    try:
+        return await _run_sync(_get)
+    except Exception as e:
+        logger.error("查询知识条目失败 (id=%s): %s", doc_id, e)
+        return None
+
+
+async def list_items(
+    limit: int = 20,
+    offset: int = 0,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """分页列出知识条目，供管理后台使用。"""
+    client = _get_client()
+
+    def _list():
+        filter_expr = f'{FIELD_CATEGORY} == "{category}"' if category else ""
+        total_result = client.query(
+            collection_name=COLLECTION_NAME,
+            filter=filter_expr,
+            output_fields=["count(*)"],
+        )
+        total = total_result[0].get("count(*)", 0) if total_result else 0
+        items = client.query(
+            collection_name=COLLECTION_NAME,
+            filter=filter_expr,
+            output_fields=[FIELD_ID, FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],
+            limit=limit,
+            offset=offset,
+        )
+        return {"items": items, "total": total}
+
+    try:
+        return await _run_sync(_list)
+    except Exception as e:
+        logger.error("列出知识条目失败: %s", e)
+        return {"items": [], "total": 0}
+
+
 # ---------------------------------------------------------------------------
 # 查询
 # ---------------------------------------------------------------------------
@@ -298,7 +351,7 @@ async def search(
             collection_name=COLLECTION_NAME,
             data=[dense_vec],  # 主搜索用 dense
             anns_field=FIELD_DENSE_VECTOR,
-            param={"metric_type": "COSINE", "params": {"ef": 128}},
+            search_params={"metric_type": "COSINE", "params": {"ef": 128}},
             limit=top_k,
             filter=filter_expr,
             output_fields=[FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],
@@ -354,7 +407,7 @@ async def search_sparse(
             collection_name=COLLECTION_NAME,
             data=[sparse_vec],
             anns_field=FIELD_SPARSE_VECTOR,
-            param={"metric_type": "IP"},
+            search_params={"metric_type": "IP"},
             limit=top_k,
             filter=filter_expr,
             output_fields=[FIELD_QUESTION, FIELD_ANSWER, FIELD_CATEGORY, FIELD_METADATA],

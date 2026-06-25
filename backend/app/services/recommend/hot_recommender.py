@@ -1,6 +1,8 @@
 """L1 热门推荐。"""
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.product import Product
 from app.schemas.recommend import RecommendedProduct
 from app.services.recommend.mock_catalog import MOCK_PRODUCTS, product_metric
 
@@ -16,10 +18,38 @@ async def top_n(
     category: str = "",
     limit: int = 10,
 ) -> list[RecommendedProduct]:
-    """按热度返回商品。
+    """按热度返回商品，优先使用真实商品表，失败时回退 Mock 商品池。"""
+    if db is not None:
+        statement = select(Product)
+        if category:
+            statement = statement.where(Product.category == category)
+        statement = statement.order_by(Product.sales_count.desc()).limit(limit)
+        try:
+            result = await db.execute(statement)
+            real_products = result.scalars().all()
+            if real_products:
+                real_products = sorted(
+                    real_products,
+                    key=lambda product: product.sales_count,
+                    reverse=True,
+                )[:limit]
+                return [
+                    RecommendedProduct(
+                        product_id=product.id,
+                        name=product.name,
+                        category=product.category,
+                        price=float(product.price),
+                        description=product.description or "",
+                        tags=[],
+                        image_url=product.image_url,
+                        score=float(product.sales_count),
+                        reason=f"真实销量 {product.sales_count}，按商品表 sales_count 排序。",
+                    )
+                    for product in real_products
+                ]
+        except Exception:
+            pass
 
-    当前阶段使用 Mock 商品池。保留 db 参数，使后续可切换为 PostgreSQL 查询而不改 API。
-    """
     items = MOCK_PRODUCTS
     if category:
         items = [item for item in items if item["category"] == category]

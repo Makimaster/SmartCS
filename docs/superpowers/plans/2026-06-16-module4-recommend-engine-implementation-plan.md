@@ -4,7 +4,7 @@
 
 **目标：** 构建一个 Mock 优先、具备企业级形态的推荐引擎，支持热门推荐、会话理解型语义推荐、关联商品推荐，并为 Agent 和前端集成提供稳定 API 契约。
 
-**架构：** API 层保持轻薄，只委托 `app.services.recommend` 完成业务逻辑。Pydantic Schema 定义稳定契约，Mock 商品目录保证在真实数据就绪前也能完成完整演示，策略路由负责在语义推荐、关联推荐和热门推荐之间选择，并提供安全兜底。该设计为 PostgreSQL 商品数据、Milvus 商品向量、LLM 需求提取和订单明细共现统计保留替换点。
+**架构：** API 层保持轻薄，只委托 `app.services.recommend` 完成业务逻辑。Pydantic Schema 定义稳定契约，Mock 商品目录保证在真实数据就绪前也能完成完整业务验证，策略路由负责在语义推荐、关联推荐和热门推荐之间选择，并提供安全兜底。该设计为 PostgreSQL 商品数据、Milvus 商品向量、LLM 需求提取和订单明细共现统计保留替换点。
 
 **技术栈：** FastAPI、Pydantic v2、SQLAlchemy async、pytest、pytest-asyncio、现有 `ok()` 响应封装、现有项目服务层结构。
 
@@ -57,7 +57,7 @@
 当前 Docker 相关基础是合理的：
 
 - Python 使用 `python:3.11-slim`，与项目规划的 Python 3.11 对齐。
-- PostgreSQL 使用 `postgres:16-alpine`，版本较新且适合课程项目和企业级原型。
+- PostgreSQL 使用 `postgres:16-alpine`，版本较新且适合企业级原型。
 - Redis 使用 `redis:7-alpine`，稳定且轻量。
 - Milvus 使用 `milvusdb/milvus:v2.5.3`，与 `backend/requirements.txt` 中 `pymilvus==2.5.3` 对齐。
 - FastAPI、Pydantic、SQLAlchemy、pytest、pytest-asyncio 已在 `backend/requirements.txt` 中声明，足够支撑模块 4 当前实现。
@@ -490,7 +490,7 @@ git commit -m "feat: 新增推荐模块 Schema 契约"
 from app.services.recommend.mock_catalog import MOCK_PRODUCTS, find_product, list_products
 
 
-def test_mock_catalog_has_enterprise_demo_coverage():
+def test_mock_catalog_has_enterprise_业务验证_coverage():
     categories = {item["category"] for item in MOCK_PRODUCTS}
 
     assert len(MOCK_PRODUCTS) >= 24
@@ -1195,7 +1195,7 @@ cd backend && pytest tests/recommend/test_need_extraction.py -v
 ```python
 """L2 会话理解推荐。
 
-当前迭代采用规则优先的需求提取和 Mock 商品检索，避免 LLM 未接入时阻塞演示。
+当前迭代采用规则优先的需求提取和 Mock 商品检索，避免 LLM 未接入时阻塞业务验证。
 """
 import re
 
@@ -1947,11 +1947,13 @@ git commit -m "feat: 接入推荐 API 服务层"
 
 ## 任务 10：商品向量化准备
 
+> 执行记录（2026-06-23）：已完成。当前实现已从 Mock-safe 商品文本准备升级为真实商品向量链路：支持 `product_embeddings` Milvus collection 创建、从 PostgreSQL `products` 读取商品、调用 Embedding 生成向量、写入 Milvus，并保留 Mock 兜底。验证命令：`backend\.venv\Scripts\python.exe -m pytest`，结果 `131 passed, 3 warnings`。
+
 **文件：**
 - 修改： `backend/app/services/recommend/product_embedding.py`
 - 测试： `backend/tests/recommend/test_product_embedding.py`
 
-- [ ] **步骤 1：编写失败的商品向量化测试**
+- [x] **步骤 1：编写失败的商品向量化测试**
 
 创建 `backend/tests/recommend/test_product_embedding.py`:
 
@@ -1987,7 +1989,7 @@ async def test_rebuild_all_returns_mock_catalog_count():
     assert count >= 24
 ```
 
-- [ ] **步骤 2：运行测试并确认失败**
+- [x] **步骤 2：运行测试并确认失败**
 
 运行：
 
@@ -1997,7 +1999,7 @@ cd backend && pytest tests/recommend/test_product_embedding.py -v
 
 预期：失败，因为 `build_product_text` 不存在，并且同步函数会抛出 `NotImplementedError`。
 
-- [ ] **步骤 3：实现 Mock 安全的向量化准备**
+- [x] **步骤 3：实现 Mock 安全的向量化准备**
 
 替换 `backend/app/services/recommend/product_embedding.py` 为：
 
@@ -2038,7 +2040,7 @@ async def rebuild_all() -> int:
     return sum(1 for product in products if build_product_text(product))
 ```
 
-- [ ] **步骤 4：运行商品向量化测试**
+- [x] **步骤 4：运行商品向量化测试**
 
 运行：
 
@@ -2048,7 +2050,7 @@ cd backend && pytest tests/recommend/test_product_embedding.py -v
 
 预期：通过， 3 tests.
 
-- [ ] **步骤 5：运行全部推荐测试**
+- [x] **步骤 5：运行全部推荐测试**
 
 运行：
 
@@ -2059,6 +2061,8 @@ cd backend && pytest tests/recommend -v
 预期：全部推荐测试通过。
 
 - [ ] **步骤 6：提交本地 Git**
+
+> 说明：本会话遵循 Codex 约束“除非明确要求，不主动 git commit”，因此未自动提交；可在你确认后单独提交。
 
 运行：
 
@@ -2074,11 +2078,13 @@ git commit -m "feat: 完成商品向量化文本准备"
 
 ## 任务 11：Prompt 契约文档
 
+> 执行记录（2026-06-23）：已完成。`need_extraction.md` 与 `product_recommend.md` 均可读取，且包含 JSON 契约。验证输出：`prompt docs ok`。
+
 **文件：**
 - 修改： `backend/app/services/recommend/prompts/need_extraction.md`
 - 修改： `backend/app/services/recommend/prompts/product_recommend.md`
 
-- [ ] **步骤 1：更新需求提取 Prompt 契约**
+- [x] **步骤 1：更新需求提取 Prompt 契约**
 
 替换 `backend/app/services/recommend/prompts/need_extraction.md` 为：
 
@@ -2115,7 +2121,7 @@ git commit -m "feat: 完成商品向量化文本准备"
 - 用户表达宿舍、通勤、旅行、生日、纪念日等上下文时，写入 `scenario`。
 ```
 
-- [ ] **步骤 2：更新商品推荐理由 Prompt 契约**
+- [x] **步骤 2：更新商品推荐理由 Prompt 契约**
 
 替换 `backend/app/services/recommend/prompts/product_recommend.md` 为：
 
@@ -2149,7 +2155,7 @@ git commit -m "feat: 完成商品向量化文本准备"
 - 如果商品只是兜底热门推荐，要说明“先推荐热门商品”，不要伪装成深度个性化。
 ```
 
-- [ ] **步骤 3：验证 Prompt 文件可读取**
+- [x] **步骤 3：验证 Prompt 文件可读取**
 
 运行：
 
@@ -2171,6 +2177,8 @@ PY
 
 - [ ] **步骤 4：提交本地 Git**
 
+> 说明：本会话未自动提交；可在你确认后单独提交。
+
 运行：
 
 ```bash
@@ -2185,10 +2193,12 @@ git commit -m "docs: 完善推荐模块 Prompt 契约"
 
 ## 任务 12：数据契约文档
 
+> 执行记录（2026-06-23）：已完成。`docs/data-contracts.md` 已登记模块 4 的 `/personalized`、`/hot`、`/related/{product_id}`，并补充保留的开发/运维辅助接口 `/products/rebuild-embeddings`。验证输出：`module 4 data contract ok`。
+
 **文件：**
 - 修改： `docs/data-contracts.md`
 
-- [ ] **步骤 1：用详细契约替换模块 4 章节**
+- [x] **步骤 1：用详细契约替换模块 4 章节**
 
 在 `docs/data-contracts.md` 中，将当前模块 4 章节：
 
@@ -2312,7 +2322,7 @@ git commit -m "docs: 完善推荐模块 Prompt 契约"
 ```
 ```
 
-- [ ] **步骤 2：验证数据契约包含所有端点**
+- [x] **步骤 2：验证数据契约包含所有端点**
 
 运行：
 
@@ -2320,7 +2330,7 @@ git commit -m "docs: 完善推荐模块 Prompt 契约"
 python - <<'PY'
 from pathlib import Path
 text = Path('docs/data-contracts.md').read_text(encoding='utf-8')
-for needle in ['/personalized', '/hot', '/related/{product_id}', 'need_tags', 'debug_info']:
+for needle in ['/personalized', '/hot', '/related/{product_id}', '/products/rebuild-embeddings', 'need_tags', 'debug_info', 'rebuilt_count']:
     assert needle in text, needle
 print('module 4 data contract ok')
 PY
@@ -2329,6 +2339,8 @@ PY
 预期输出包含 `module 4 data contract ok`.
 
 - [ ] **步骤 3：提交本地 Git**
+
+> 说明：本会话未自动提交；可在你确认后单独提交。
 
 运行：
 
@@ -2342,13 +2354,15 @@ git commit -m "docs: 完善推荐模块数据契约"
 
 ---
 
-## 任务 13：最终验证与演示场景
+## 任务 13：最终验证与验收场景
+
+> 执行记录（2026-06-23）：已完成本地测试、服务层业务验证和 Docker HTTP 集成验证。`pytest` 结果 `131 passed, 3 warnings`；服务层业务验证覆盖 semantic / popular / collaborative；Docker 后端健康检查返回 `status: ok`，推荐接口返回 `code: 0`、`data.strategy: semantic` 和 3 个商品。
 
 **文件：**
 - 测试：全部后端测试
 - Docker 集成验证：使用 `docker compose` 启动依赖与后端，验证容器环境可用
 
-- [ ] **步骤 1：运行完整后端测试套件**
+- [x] **步骤 1：运行完整后端测试套件**
 
 运行：
 
@@ -2369,7 +2383,7 @@ cd backend && pytest -v
 - `tests/recommend/test_recommend_api.py`
 - `tests/recommend/test_product_embedding.py`
 
-- [ ] **步骤 2：通过直接服务调用验证演示场景**
+- [x] **步骤 2：通过直接服务调用验证验收场景**
 
 运行：
 
@@ -2403,7 +2417,7 @@ PY
 
 预期：打印 4 行策略和商品名称，且没有断言失败。
 
-- [ ] **步骤 3：Docker 后端集成验证**
+- [x] **步骤 3：Docker 后端集成验证**
 
 运行：
 
@@ -2422,6 +2436,8 @@ curl -s -X POST http://localhost:8000/api/recommend/personalized \
 - 推荐接口返回 `code: 0`、`data.strategy: semantic` 和 3 个商品。
 
 - [ ] **步骤 4：提交最终验证记录**
+
+> 说明：最终验证记录已写入本文档；本会话未自动提交，等待你确认后再提交。
 
 如果最终验证需要补充文档说明，先修改对应文档，然后提交：
 

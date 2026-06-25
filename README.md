@@ -26,7 +26,7 @@ Smart_cs/
 
 ## 快速开始
 
-### 方式一：Docker 一键启动（推荐用于演示）
+### 方式一：Docker 一键启动（推荐用于部署验证）
 
 ```bash
 cp backend/.env.example backend/.env   # 填入 LLM_API_KEY

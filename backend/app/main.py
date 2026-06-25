@@ -51,7 +51,13 @@ register_exception_handlers(app)
 register_routers(app)
 
 
-@app.get("/health", tags=["meta"])
+@app.get(
+    "/health",
+    tags=["meta"],
+    name="健康检查",
+    summary="健康检查",
+    description="返回服务状态、服务名和版本号，供 Docker Compose、负载均衡或监控探活使用。",
+)
 async def health() -> dict:
     """健康检查，供 docker-compose / 负载均衡探活。"""
     return {"status": "ok", "service": settings.APP_NAME, "version": "0.1.0"}
