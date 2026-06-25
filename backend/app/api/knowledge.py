@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.core.response import ok
-from app.schemas.knowledge import SearchRequest
+from app.schemas.knowledge import BatchDeleteRequest, SearchRequest
 from app.services.knowledge import chunker, embedding, retriever, vector_store
 
 logger = logging.getLogger(__name__)
@@ -277,6 +277,33 @@ async def delete_document(doc_id: str):
     """删除知识条目。"""
     success = await vector_store.delete(doc_id)
     return ok(data={"doc_id": doc_id, "deleted": success})
+
+
+@router.post(
+    "/batch-delete",
+    name="批量删除知识条目",
+    summary="批量删除知识条目",
+    description="按多个知识条目 ID 批量删除，供管理后台多选删除使用。",
+)
+async def batch_delete_documents(req: BatchDeleteRequest):
+    """批量删除知识条目。"""
+    deleted_count = 0
+    failed_ids: list[str] = []
+    for doc_id in req.ids:
+        existing = await vector_store.get(doc_id)
+        if existing is None:
+            failed_ids.append(doc_id)
+            continue
+        success = await vector_store.delete(doc_id)
+        if success:
+            deleted_count += 1
+        else:
+            failed_ids.append(doc_id)
+    return ok(data={
+        "requested_count": len(req.ids),
+        "deleted_count": deleted_count,
+        "failed_ids": failed_ids,
+    })
 
 
 @router.delete(

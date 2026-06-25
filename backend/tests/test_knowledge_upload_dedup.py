@@ -131,3 +131,27 @@ def test_create_update_list_faq(monkeypatch):
     list_resp = client.get("/api/knowledge", params={"category": "售后"})
     assert list_resp.status_code == 200
     assert list_resp.json()["data"]["total"] == 1
+
+
+def test_batch_delete_knowledge_items(monkeypatch):
+    existing = {"a", "b"}
+    calls: list[str] = []
+
+    async def fake_get(doc_id):
+        return {"id": doc_id} if doc_id in existing else None
+
+    async def fake_delete(doc_id):
+        calls.append(doc_id)
+        return True
+
+    monkeypatch.setattr(knowledge_api.vector_store, "get", fake_get)
+    monkeypatch.setattr(knowledge_api.vector_store, "delete", fake_delete)
+
+    client = TestClient(app)
+    resp = client.post("/api/knowledge/batch-delete", json={"ids": ["a", "b", "missing"]})
+
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert calls == ["a", "b"]
+    assert body["deleted_count"] == 2
+    assert body["failed_ids"] == ["missing"]

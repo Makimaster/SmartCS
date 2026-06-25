@@ -86,3 +86,30 @@ async def test_react_loop_with_tool_call(monkeypatch):
     assert "escalate" in types
     assert types[-1] == "done"
     assert state["n"] == 2  # 调了两次 LLM（工具 → 最终回复）
+
+
+async def test_recommend_event_after_final_tokens(monkeypatch):
+    """推荐卡片在最终回复文本之后推送，避免 UI 先跳商品再出回答。"""
+    monkeypatch.setattr(llm_client, "is_configured", lambda: True)
+    state = {"n": 0}
+
+    async def fake_chat(messages, tools, temperature=None):
+        state["n"] += 1
+        if state["n"] == 1:
+            return _FakeMessage(
+                content=None,
+                tool_calls=[_FakeToolCall("c1", "recommend_products", '{"query":"有没有零食","limit":2}')],
+            )
+        return _FakeMessage(content="给你挑了几款零食。")
+
+    async def fake_execute(name, args, ctx):
+        return {"products": [{"product_id": 1, "name": "零食", "category": "食品零食"}]}
+
+    monkeypatch.setattr(llm_client, "chat_with_tools", fake_chat)
+    monkeypatch.setattr(orchestrator.tool_executor, "execute", fake_execute)
+
+    events = await _collect(orchestrator.run("s1", "有没有零食"))
+    types = [event["event"] for event in events]
+
+    assert types.index("token") < types.index("recommend")
+    assert types.index("recommend") < types.index("done")

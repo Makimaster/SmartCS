@@ -66,7 +66,8 @@ async def run(
     await session_manager.append_turn(session_id, "user", message)
 
     tools = tool_registry.get_tool_specs()
-    ctx = {"db": db, "session_id": session_id, "user_id": user_id}
+    ctx = {"db": db, "session_id": session_id, "user_id": user_id, "history": history}
+    pending_recommend_events: list[dict] = []
 
     for _loop in range(tool_executor.MAX_TOOL_LOOPS):
         try:
@@ -89,6 +90,8 @@ async def run(
                 await session_manager.append_turn(session_id, "assistant", content)
             for ch in content:
                 yield {"event": "token", "data": ch}
+            for event in pending_recommend_events:
+                yield event
             yield _done(session_id)
             return
 
@@ -123,7 +126,9 @@ async def run(
 
             # 特定工具额外推送结构化事件给前端
             if name == "recommend_products" and result.get("products"):
-                yield {"event": "recommend", "data": json.dumps(result, ensure_ascii=False)}
+                pending_recommend_events.append(
+                    {"event": "recommend", "data": json.dumps(result, ensure_ascii=False)}
+                )
             if name == "escalate_to_human":
                 yield {"event": "escalate", "data": json.dumps(result, ensure_ascii=False)}
 

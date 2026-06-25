@@ -25,6 +25,9 @@ export const knowledgeApi = {
     return request.post('/knowledge/upload', fd)
   },
   remove: (docId: string) => request.delete(`/knowledge/${docId}`),
+  batchDelete: (ids: string[]) => request.post('/knowledge/batch-delete', { ids }),
+  removeBySource: (sourceFile: string) =>
+    request.delete(`/knowledge/source/${encodeURIComponent(sourceFile)}`),
   stats: () => request.get('/knowledge/stats'),
   search: (query: string, topK = 5, category?: string) =>
     request.post('/knowledge/search', { query, top_k: topK, category }),

@@ -2,6 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.product import Product
 from app.schemas.recommend import RecommendedProduct
 from app.services.recommend.mock_catalog import MOCK_PRODUCTS, product_metric
@@ -18,7 +19,12 @@ async def top_n(
     category: str = "",
     limit: int = 10,
 ) -> list[RecommendedProduct]:
-    """按热度返回商品，优先使用真实商品表，失败时回退 Mock 商品池。"""
+    """按热度返回商品。
+
+    企业级真实链路不静默混入 Mock。只有无 db 的测试/演示链路，或显式打开
+    RECOMMEND_ALLOW_MOCK_FALLBACK 时，才使用 Mock 商品池。
+    """
+    use_mock = db is None or settings.RECOMMEND_ALLOW_MOCK_FALLBACK
     if db is not None:
         statement = select(Product)
         if category:
@@ -48,7 +54,11 @@ async def top_n(
                     for product in real_products
                 ]
         except Exception:
-            pass
+            if not use_mock:
+                return []
+
+    if not use_mock:
+        return []
 
     items = MOCK_PRODUCTS
     if category:
