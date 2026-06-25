@@ -42,7 +42,15 @@ export const useChatStore = defineStore('chat', () => {
   function addProducts(products: Product[]) {
     const last = messages.value[messages.value.length - 1]
     if (last && last.role === 'assistant') {
-      last.products = (last.products || []).concat(products)
+      // 兼容后端字段名 (product_id/image_url) 和前端 (id/image)
+      const mapped = products.map((p: any) => ({
+        id: p.id || p.product_id,
+        name: p.name,
+        price: p.price,
+        image: p.image || p.image_url || '',
+        tags: p.tags || [],
+      }))
+      last.products = (last.products || []).concat(mapped)
     }
   }
 
