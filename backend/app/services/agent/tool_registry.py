@@ -214,7 +214,7 @@ register(
 register(
     Tool(
         name="recommend_products",
-        description="根据用户需求推荐商品（支持预算、场景、送礼对象等语义条件）。",
+        description="【优先使用】根据用户需求直接推荐商品。用户说「推荐」「有什么」时立即调用，不要先问预算/偏好。支持预算、场景、送礼对象等语义条件。",
         parameters={
             "type": "object",
             "properties": {

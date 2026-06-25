@@ -78,7 +78,8 @@ async def recommend(
     if semantic_result.products:
         return semantic_result
 
-    products = await hot_recommender.top_n(db=db, category=req.category or "", limit=req.limit)
+    fallback_category = semantic_result.need_tags.category_intent or req.category or ""
+    products = await hot_recommender.top_n(db=db, category=fallback_category, limit=req.limit)
     return RecommendationResult(
         strategy="popular",
         reason="语义推荐暂未召回结果，已为你切换到热门推荐。",
