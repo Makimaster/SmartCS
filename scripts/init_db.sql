@@ -47,9 +47,14 @@ CREATE TABLE IF NOT EXISTS shipments (
     carrier            VARCHAR(50),
     status             VARCHAR(50),
     estimated_delivery TIMESTAMPTZ,
+    -- 轨迹节点列表，由 seed_data.py 模拟生成：[{time, status, location}]
+    tracks             JSONB DEFAULT '[]'::jsonb,
     created_at         TIMESTAMPTZ DEFAULT now(),
     updated_at         TIMESTAMPTZ DEFAULT now()
 );
+
+ALTER TABLE shipments
+ADD COLUMN IF NOT EXISTS tracks JSONB DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS tickets (
     id              SERIAL PRIMARY KEY,

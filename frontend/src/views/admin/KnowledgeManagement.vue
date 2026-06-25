@@ -21,7 +21,7 @@
       <el-table-column prop="question" label="问题" min-width="200" />
       <el-table-column prop="answer" label="答案" min-width="300" show-overflow-tooltip />
       <el-table-column prop="category" label="类目" width="80" />
-      <el-table-column prop="updated_at" label="更新时间" width="160" />
+      <el-table-column prop="source_file" label="来源文件" width="160" />
       <el-table-column label="操作" width="150">
         <template #default="{ row }">
           <el-button size="small" @click="openEditModal(row)">编辑</el-button>
@@ -80,22 +80,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import {
-  mockGetFAQs,
-  mockAddFAQ,
-  mockUpdateFAQ,
-  mockDeleteFAQ,
-  mockSearchFAQ,
-  categories,
-} from '@/api/knowledge.mock'
-import type { FAQItem, FAQSearchResult } from '@/api/knowledge.mock'
+import { knowledgeApi, type KnowledgeItem } from '@/api/knowledge'
+
+const categories = ['产品', '物流', '售后', '支付', '其他']
 
 const keyword = ref('')
 const category = ref('all')
 const page = ref(1)
 const size = ref(10)
 const total = ref(0)
-const tableData = ref<FAQItem[]>([])
+const tableData = ref<KnowledgeItem[]>([])
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const editingId = ref('')
@@ -105,13 +99,28 @@ const form = ref({
   category: '售后',
 })
 const searchQuery = ref('')
-const searchResults = ref<FAQSearchResult[]>([])
+const searchResults = ref<KnowledgeItem[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
 
-function loadFAQs() {
-  const result = mockGetFAQs(page.value, size.value, keyword.value, category.value)
-  tableData.value = result.items
-  total.value = result.total
+async function loadFAQs() {
+  const selectedCategory = category.value === 'all' ? undefined : category.value
+  if (keyword.value.trim()) {
+    const result = await knowledgeApi.search(keyword.value, size.value, selectedCategory) as any
+    const rows = (result.results || []).map((item: KnowledgeItem) => ({
+      ...item,
+      id: String(item.id || item.metadata?.id || item.metadata?.doc_id || item.question),
+      source_file: item.metadata?.source_file || '',
+    }))
+    tableData.value = rows.slice((page.value - 1) * size.value, page.value * size.value)
+    total.value = rows.length
+    return
+  }
+  const result = await knowledgeApi.list({ page: page.value, size: size.value, category: selectedCategory }) as any
+  tableData.value = (result.items || []).map((item: KnowledgeItem) => ({
+    ...item,
+    source_file: item.metadata?.source_file || '',
+  }))
+  total.value = result.total || 0
 }
 
 function handleSizeChange(val: number) {
@@ -131,7 +140,7 @@ function openAddModal() {
   dialogVisible.value = true
 }
 
-function openEditModal(row: FAQItem) {
+function openEditModal(row: KnowledgeItem) {
   isEdit.value = true
   editingId.value = row.id
   form.value = {
@@ -142,57 +151,50 @@ function openEditModal(row: FAQItem) {
   dialogVisible.value = true
 }
 
-function saveFAQ() {
+async function saveFAQ() {
   if (!form.value.question.trim() || !form.value.answer.trim()) {
     ElMessage.warning('请填写问题和答案')
     return
   }
   if (isEdit.value) {
-    const result = mockUpdateFAQ(editingId.value, form.value)
-    if (result) {
-      ElMessage.success('修改成功')
-      dialogVisible.value = false
-      loadFAQs()
-    } else {
-      ElMessage.error('修改失败')
-    }
+    await knowledgeApi.update(editingId.value, form.value)
+    ElMessage.success('修改成功')
   } else {
-    mockAddFAQ(form.value)
+    await knowledgeApi.create(form.value)
     ElMessage.success('添加成功')
-    dialogVisible.value = false
-    loadFAQs()
   }
+  dialogVisible.value = false
+  loadFAQs()
 }
 
-function handleDelete(id: string) {
-  if (mockDeleteFAQ(id)) {
-    ElMessage.success('删除成功')
-    loadFAQs()
-  } else {
-    ElMessage.error('删除失败')
-  }
+async function handleDelete(id: string) {
+  await knowledgeApi.remove(id)
+  ElMessage.success('删除成功')
+  loadFAQs()
 }
 
 function handleImport() {
   fileInput.value?.click()
 }
 
-function onFileSelect(event: Event) {
+async function onFileSelect(event: Event) {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
   if (file) {
-    ElMessage.success(`已选择文件：${file.name}（模拟导入成功）`)
+    await knowledgeApi.upload(file)
+    ElMessage.success(`导入成功：${file.name}`)
     loadFAQs()
   }
   target.value = ''
 }
 
-function testSearch() {
+async function testSearch() {
   if (!searchQuery.value.trim()) {
     ElMessage.warning('请输入检索问题')
     return
   }
-  searchResults.value = mockSearchFAQ(searchQuery.value)
+  const result = await knowledgeApi.search(searchQuery.value, 5) as any
+  searchResults.value = result.results || []
 }
 
 function getScoreColor(score: number): string {

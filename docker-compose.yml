@@ -74,6 +74,9 @@ services:
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
       MILVUS_HOST: milvus
+    volumes:
+      # 把 seed_data.py 等运维脚本挂进容器，便于 docker compose exec 执行
+      - ./scripts:/scripts
     ports:
       - "8000:8000"
     depends_on:
@@ -88,7 +91,7 @@ services:
   frontend:
     build: ./frontend
     ports:
-      # Docker 演示端口；本地 Vite 开发仍使用 5173
+      # Docker 部署端口；本地 Vite 开发仍使用 5173
       - "8080:80"
     depends_on:
       - backend

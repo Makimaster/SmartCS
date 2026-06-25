@@ -1,7 +1,7 @@
 """路由注册中心。所有模块的 router 在此统一挂载到 app。"""
 from fastapi import FastAPI
 
-from app.api import business, chat, dashboard, knowledge, recommend
+from app.api import business, chat, dashboard, knowledge, recommend, settings as settings_api
 from app.config import settings
 
 
@@ -19,4 +19,7 @@ def register_routers(app: FastAPI) -> None:
     )
     app.include_router(
         dashboard.router, prefix=f"{prefix}/dashboard", tags=["dashboard 看板"]
+    )
+    app.include_router(
+        settings_api.router, prefix=f"{prefix}/settings", tags=["settings 配置"]
     )

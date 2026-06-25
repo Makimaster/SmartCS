@@ -1,7 +1,7 @@
 """Embedding 服务（模块 1.2）。
 
 调用 DashScope（阿里云）Embedding API 生成 dense + sparse 向量。
-- DashScope 的 text-embedding-v3 基于 BGE-M3，支持 dense + sparse 两种向量
+- DashScope / 百炼的 text-embedding-v4 支持 dense 向量，sparse 通过原生接口尽力获取
 - OpenAI 兼容协议，走 AsyncOpenAI 客户端
 - 批量处理 + 信号量限流
 """
@@ -68,7 +68,7 @@ async def embed_texts(texts: list[str]) -> list[dict[str, Any]]:
         async with semaphore:
             try:
                 client = _get_client()
-                # DashScope text-embedding-v3 的 OpenAI 兼容调用
+                # DashScope / 百炼 text-embedding-v4 的 OpenAI 兼容调用
                 # dimensions 参数指定 dense 向量维度
                 resp = await client.embeddings.create(
                     model=settings.EMBEDDING_MODEL,

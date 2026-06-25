@@ -10,6 +10,14 @@
       </div>
     </div>
 
+    <el-alert
+      class="metric-source-alert"
+      type="info"
+      show-icon
+      :closable="false"
+      title="当前看板为联调口径：部分指标来自订单、工单、Redis 会话统计或兜底估算；企业级真实运营口径需接入会话、消息、情感、满意度与转人工事件表。"
+    />
+
     <div class="stats-cards">
       <el-card class="stat-card">
         <div class="stat-icon conversation">
@@ -343,6 +351,9 @@ watch(timeRange, () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 20px;
+}
+.metric-source-alert {
   margin-bottom: 20px;
 }
 .time-filter {

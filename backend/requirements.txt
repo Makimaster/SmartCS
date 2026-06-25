@@ -9,11 +9,14 @@ sse-starlette==2.2.1
 # ---- 数据库 ----
 sqlalchemy[asyncio]==2.0.36
 asyncpg==0.30.0
+aiosqlite==0.20.0
+psycopg2-binary==2.9.10  # scripts/seed_data.py 用同步驱动灌 Mock 数据
 alembic==1.14.0
 redis==5.2.1
 
 # ---- 向量库 / RAG ----
-pymilvus==2.5.3
+setuptools==80.9.0
+pymilvus==2.5.18
 langchain==1.3.0
 langchain-community==0.4.1
 

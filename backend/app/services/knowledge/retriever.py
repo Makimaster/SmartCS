@@ -6,6 +6,7 @@
 import hashlib
 import json
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,16 @@ from app.services.knowledge import embedding, vector_store
 from app.services.knowledge.query_optimizer import expand_query, rewrite_query
 
 logger = logging.getLogger(__name__)
+
+RERANK_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+
+
+def _get_rerank_api_key() -> str:
+    return (
+        settings.RERANK_API_KEY
+        or settings.EMBEDDING_API_KEY
+        or os.getenv("DASHSCOPE_API_KEY", "")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +275,7 @@ async def rerank(query: str, docs: list[dict], top_k: int = 5) -> list[dict]:
     调用 DashScope Rerank API 对候选文档重排，返回 Top-K。
     失败时抛出异常，由调用方降级处理。
     """
-    api_key = settings.RERANK_API_KEY or settings.EMBEDDING_API_KEY
+    api_key = _get_rerank_api_key()
     if not api_key:
         raise ValueError("Rerank API Key 未配置（需设置 RERANK_API_KEY 或 EMBEDDING_API_KEY）")
 
@@ -280,7 +291,7 @@ async def rerank(query: str, docs: list[dict], top_k: int = 5) -> list[dict]:
 
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
-            "https://dashscope.aliyuncs.com/api/v1/services/rerank/rerank",
+            RERANK_ENDPOINT,
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",

@@ -20,9 +20,16 @@
 { "items": [], "total": 0, "page": 1, "size": 20 }
 ```
 
-## 三、SSE 流式对话（POST /api/chat/stream）
+## 三、SSE 流式对话（POST /api/chat/stream 与 GET /api/chat/stream）
 
-入参：`{ "session_id": "string", "message": "string", "user_id": "string?" }`
+两种接口返回相同的 SSE 事件流，区别只是调用方式：
+
+- `POST /api/chat/stream`：请求体入参，适合 `fetch + ReadableStream` 或非浏览器客户端。
+- `GET /api/chat/stream`：URL query 入参，适合浏览器原生 `EventSource`。当前前端聊天页使用该方式。
+
+POST 入参：`{ "session_id": "string", "message": "string", "user_id": "string?" }`
+
+GET query：`session_id=string&message=string&user_id=string?`
 
 事件流（`event:` + `data:`）：
 
@@ -71,6 +78,80 @@
 - 物流：`GET /logistics/{order_id}`
 - 售后：`POST /ticket/create` · `GET /ticket/{id}` · `GET /ticket/policy/{type}`
 - 商品：`GET /products/search` · `GET /products/{id}`
+
+#### 3.1 `POST /order/query` 按手机号查订单
+入参：`{ "phone": "138xxxx1234", "limit": 10 }`
+出参 data：
+```json
+{
+  "phone": "138xxxx1234",
+  "orders": [
+    {
+      "order_id": 1001, "user_id": 5, "total_amount": 388.0,
+      "status": "已发货",
+      "created_at": "2026-06-14T12:00:00+00:00",
+      "updated_at": "2026-06-14T12:00:00+00:00",
+      "items": [
+        {"product_id": 22, "product_name": "透明防摔手机壳", "quantity": 2, "unit_price": 39.0}
+      ]
+    }
+  ]
+}
+```
+未匹配到用户时返回 `orders: []`。
+
+#### 3.2 `GET /order/{order_id}` 单订单详情
+出参 data：同上 `orders[i]` 结构。订单不存在 → 404 `40400`。
+
+#### 3.3 `GET /logistics/{order_id}` 物流轨迹
+出参 data：
+```json
+{
+  "order_id": 1001,
+  "carrier": "顺丰速运",
+  "tracking_no": "SF123456789012",
+  "status": "已发货",
+  "estimated_delivery": "2026-06-18T12:00:00+00:00",
+  "tracks": [
+    {"time": "...", "status": "已揽件", "location": "顺丰揽收点"},
+    {"time": "...", "status": "运输中", "location": "上海"}
+  ]
+}
+```
+未发货 / 无物流记录 → 404。
+
+#### 3.4 `POST /ticket/create` 创建售后工单
+入参：`{ "user_id": 5, "type": "return"|"exchange"|"refund"|"complaint",
+        "order_id": 1001?, "description": "...", "sentiment_score": 1-5? }`
+出参 data：`{ "ticket_id": 7, "status": "pending" }`
+
+#### 3.5 `GET /ticket/{ticket_id}` 查工单进度
+出参 data：
+```json
+{
+  "ticket_id": 7, "order_id": 1001, "user_id": 5,
+  "type": "return", "status": "processing",
+  "description": "...", "sentiment_score": 2,
+  "created_at": "...", "updated_at": "..."
+}
+```
+
+#### 3.6 `GET /ticket/policy/{type}` 查售后政策
+出参 data：
+```json
+{
+  "type": "return", "title": "退货政策", "content": "...",
+  "duration_days": 7, "freight_bearer": "buyer"
+}
+```
+
+#### 3.7 `GET /products/search` 商品搜索（分页）
+入参 query：`keyword, category, min_price, max_price, page=1, size=20`
+出参 data：`{ "items": [...], "total": 0, "page": 1, "size": 20 }`
+单项结构：`{product_id, name, category, price, stock, sales_count, description, image_url}`
+
+#### 3.8 `GET /products/{product_id}` 商品详情
+出参 data：同 `items[i]` 结构。不存在 → 404。
 
 ### 模块 4 推荐 `/api/recommend`
 
@@ -183,5 +264,28 @@
 }
 ```
 
+#### POST `/products/rebuild-embeddings`
+
+开发/运维辅助接口。用于从 PostgreSQL 的 `products` 表读取商品，调用 Embedding 服务生成向量，并写入 Milvus 的 `product_embeddings` 集合。该接口不面向普通用户聊天流程；初始化或商品数据批量更新后由开发者手动触发。
+
+响应 `data`：
+
+```json
+{
+  "rebuilt_count": 500
+}
+```
+
 ### 模块 6 看板 `/api/dashboard`
-- `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions`
+- `GET /overview` · `GET /trends` · `GET /intents` · `GET /hot-questions` · `GET /sentiment-trend`
+
+当前看板为联调口径，部分指标来自订单、工单、Redis 会话统计或兜底估算：
+
+- 今日对话量：当前用今日订单数近似。
+- 自动解决率：当前用订单数与工单数估算。
+- 平均响应时间：当前用订单创建/更新时间差估算。
+- 满意度：当前用商品销量估算。
+- 热点问题：当前用热销商品生成问题列表。
+- 情感趋势：优先读取 Redis 会话情感分，无数据时返回兜底趋势。
+
+企业级真实运营口径需要接入会话、消息、意图、工具调用、情感、满意度和转人工事件表后替换上述估算。
