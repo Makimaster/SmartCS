@@ -13,7 +13,15 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   products?: Product[]
-  toolStatus?: string
+  time?: string
+}
+
+export interface OrderItem {
+  order_id: number
+  total_amount: number
+  status: string
+  created_at: string
+  items?: { product_id: number; name: string; quantity: number; unit_price: number }[]
 }
 
 export const useChatStore = defineStore('chat', () => {
@@ -21,9 +29,25 @@ export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   const streaming = ref(false)
   const toolStatus = ref<string>('')
+  const userPhone = ref<string>(localStorage.getItem('smartcs_phone') || '')
+  const isLoggedIn = ref(!!userPhone.value)
+
+  function setPhone(phone: string) {
+    userPhone.value = phone
+    isLoggedIn.value = true
+    localStorage.setItem('smartcs_phone', phone)
+  }
+
+  function logout() {
+    userPhone.value = ''
+    isLoggedIn.value = false
+    localStorage.removeItem('smartcs_phone')
+    messages.value = []
+    sessionId.value = `web-${Date.now()}`
+  }
 
   function pushMessage(msg: ChatMessage) {
-    messages.value.push(msg)
+    messages.value.push({ ...msg, time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })
   }
 
   function appendToLast(text: string) {
@@ -42,7 +66,6 @@ export const useChatStore = defineStore('chat', () => {
   function addProducts(products: Product[]) {
     const last = messages.value[messages.value.length - 1]
     if (last && last.role === 'assistant') {
-      // 兼容后端字段名 (product_id/image_url) 和前端 (id/image)
       const mapped = products.map((p: any) => ({
         id: p.id || p.product_id,
         name: p.name,
@@ -54,5 +77,10 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  return { sessionId, messages, streaming, toolStatus, pushMessage, appendToLast, setToolStatus, clearToolStatus, addProducts }
+  return {
+    sessionId, messages, streaming, toolStatus,
+    userPhone, isLoggedIn,
+    setPhone, logout,
+    pushMessage, appendToLast, setToolStatus, clearToolStatus, addProducts,
+  }
 })

@@ -1,70 +1,120 @@
 <template>
-  <div class="chat-page">
-    <header class="chat-header">
-      <div class="header-left">
-        <div class="avatar">🤖</div>
-        <div>
-          <div class="header-title">SmartCS 智能客服</div>
-          <div class="header-subtitle">在线 · 已接入人工辅助</div>
+  <div class="layout">
+    <!-- ====== 左栏：消息列表 ====== -->
+    <aside class="left-panel">
+      <div class="panel-header">
+        <el-input v-model="searchPhone" placeholder="搜索手机号" size="small" clearable />
+      </div>
+      <div class="contact-list">
+        <div
+          v-for="c in contacts"
+          :key="c.phone"
+          :class="['contact-item', { active: c.phone === activePhone }]"
+          @click="switchContact(c.phone)"
+        >
+          <div class="contact-avatar">{{ c.phone.slice(-2) }}</div>
+          <div class="contact-info">
+            <div class="contact-name">{{ c.phone }}</div>
+            <div class="contact-msg">{{ c.lastMsg }}</div>
+          </div>
+          <div class="contact-time">{{ c.time }}</div>
+        </div>
+        <el-empty v-if="!contacts.length" description="暂无消息" :image-size="40" />
+      </div>
+    </aside>
+
+    <!-- ====== 中栏：聊天主区 ====== -->
+    <main class="center-panel">
+      <header class="chat-header">
+        <span class="header-logo">SmartCS</span>
+        <span class="header-sub">智能客服</span>
+        <el-tag size="small" type="info" class="header-tag">AI 助手</el-tag>
+        <span class="header-status">接入中</span>
+      </header>
+
+      <div class="chat-body" ref="bodyRef">
+        <div v-if="!activePhone" class="chat-placeholder">
+          请先在左侧选择或输入手机号开始咨询
+        </div>
+
+        <template v-else>
+          <div class="quick-row">
+            <el-button size="small" @click="quick('我要查订单')">📦 查订单</el-button>
+            <el-button size="small" @click="quick('我要退货')">🔄 我要退货</el-button>
+            <el-button size="small" @click="quick('有什么推荐')">🎁 查优惠</el-button>
+            <el-button size="small" @click="quick('怎么退货')">❓ 售后政策</el-button>
+          </div>
+
+          <ChatBubble
+            v-for="(m, i) in currentMessages"
+            :key="i"
+            :role="m.role"
+            :content="m.content"
+            :products="m.products"
+          />
+          <div v-if="store.toolStatus" class="tool-status">
+            <el-icon class="is-loading"><Loading /></el-icon>
+            {{ store.toolStatus }}
+          </div>
+          <TypingIndicator v-if="store.streaming && !store.toolStatus" />
+        </template>
+      </div>
+
+      <div class="chat-input" v-if="activePhone">
+        <div class="input-row">
+          <el-input
+            v-model="input"
+            placeholder="Shift+Enter换行，Enter发送"
+            type="textarea"
+            :rows="1"
+            resize="none"
+            :disabled="store.streaming"
+            @keydown.enter.exact.prevent="send"
+            @keydown.shift.enter.prevent.stop=""
+            class="input-field"
+          />
+          <el-button type="primary" :loading="store.streaming" @click="send" class="send-btn">发送</el-button>
         </div>
       </div>
-      <div class="header-right">
-        <span class="badge">AI</span>
-      </div>
-    </header>
+    </main>
 
-    <div class="chat-body" ref="bodyRef">
-      <div v-if="store.messages.length === 0" class="welcome">
-        <div class="welcome-icon">🛒</div>
-        <div class="welcome-title">您好！我是小智</div>
-        <div class="welcome-desc">我可以帮您查订单、退换货、推荐商品，随时问我～</div>
+    <!-- ====== 右栏：订单信息 ====== -->
+    <aside class="right-panel">
+      <div class="panel-header">我的订单</div>
+      <div class="order-list" v-if="activePhone">
+        <div v-if="orderLoading" style="text-align:center;padding:20px;"><el-icon class="is-loading"><Loading /></el-icon></div>
+        <template v-else>
+          <div v-for="o in orders" :key="o.order_id" class="order-card" @click="askAboutOrder(o.order_id)">
+            <div class="order-top">
+              <span class="order-id">#{{ o.order_id }}</span>
+              <span :class="['order-status', statusClass(o.status)]">{{ o.status }}</span>
+            </div>
+            <div class="order-amount">¥{{ o.total_amount.toFixed(2) }}</div>
+            <div class="order-time">{{ formatDate(o.created_at) }}</div>
+            <div class="order-items" v-if="o.items?.length">
+              <span v-for="it in o.items.slice(0, 3)" :key="it.product_id" class="order-item-tag">{{ it.name }}</span>
+              <span v-if="o.items.length > 3" class="order-more">+{{ o.items.length - 3 }}</span>
+            </div>
+            <div class="order-actions">
+              <el-button size="small" @click.stop="askAboutOrder(o.order_id)">咨询此单</el-button>
+              <el-button size="small" type="warning" @click.stop="quickReturn(o.order_id)">退货</el-button>
+            </div>
+          </div>
+          <el-empty v-if="!orders.length" description="暂无订单" :image-size="50" />
+        </template>
       </div>
-
-      <ChatBubble
-        v-for="(m, i) in store.messages"
-        :key="i"
-        :role="m.role"
-        :content="m.content"
-        :products="m.products"
-      />
-      <div v-if="store.toolStatus" class="tool-status">
-        <el-icon class="is-loading"><Loading /></el-icon>
-        {{ store.toolStatus }}
+      <div class="order-list" v-else>
+        <el-empty description="输入手机号后查看订单" :image-size="50" />
       </div>
-      <TypingIndicator v-if="store.streaming && !store.toolStatus" />
-    </div>
-
-    <div class="quick-actions" v-if="store.messages.length === 0">
-      <button class="quick-btn" @click="quick('我要查订单')">📦 查订单</button>
-      <button class="quick-btn" @click="quick('我要退货')">🔄 我要退货</button>
-      <button class="quick-btn" @click="quick('有什么推荐')">🎁 商品推荐</button>
-    </div>
-
-    <div class="chat-input">
-      <div class="input-wrapper">
-        <textarea
-          v-model="input"
-          :rows="1"
-          placeholder="请输入您的问题..."
-          :disabled="store.streaming"
-          @keydown.enter.exact.prevent="send"
-          @keydown.shift.enter.prevent.stop=""
-          @input="autoResize"
-        ></textarea>
-        <button class="send-btn" :class="{ active: input.trim() }" :disabled="!input.trim() || store.streaming" @click="send">
-          <svg v-if="!store.streaming" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-          <el-icon v-else class="is-loading"><Loading /></el-icon>
-        </button>
-      </div>
-    </div>
+    </aside>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useChatStore } from '@/stores/chat'
+import { ref, computed, watch } from 'vue'
+import { useChatStore, type ChatMessage } from '@/stores/chat'
 import { streamChat } from '@/api/chat'
-import { mockStreamChat } from '@/api/chat.mock'
+import { businessApi } from '@/api/business'
 import ChatBubble from '@/components/ChatBubble.vue'
 import TypingIndicator from '@/components/TypingIndicator.vue'
 import { Loading } from '@element-plus/icons-vue'
@@ -72,12 +122,83 @@ import { Loading } from '@element-plus/icons-vue'
 const store = useChatStore()
 const input = ref('')
 const bodyRef = ref<HTMLElement | null>(null)
-const useMock = ref(false)
+const activePhone = ref(store.userPhone || '')
+const orders = ref<any[]>([])
+const orderLoading = ref(false)
 
-function autoResize(e: Event) {
-  const el = e.target as HTMLTextAreaElement
-  el.style.height = 'auto'
-  el.style.height = Math.min(el.scrollHeight, 120) + 'px'
+// 联系人列表（存在本地模拟）
+const contacts = ref<{ phone: string; lastMsg: string; time: string }[]>(
+  JSON.parse(localStorage.getItem('smartcs_contacts') || '[]')
+)
+
+// 每条联系人的消息独立存储
+const messageMap = ref<Record<string, ChatMessage[]>>(
+  JSON.parse(localStorage.getItem('smartcs_msg_map') || '{}')
+)
+
+const searchPhone = ref('')
+
+const currentMessages = computed(() => messageMap.value[activePhone.value] || [])
+
+function statusClass(s: string) {
+  const map: Record<string, string> = { '已发货': 's-shipped', '已完成': 's-done', '待付款': 's-pay', '已取消': 's-cancel', '已付款': 's-paid' }
+  return map[s] || ''
+}
+
+function formatDate(d: string) {
+  if (!d) return ''
+  return new Date(d).toLocaleDateString('zh-CN')
+}
+
+function switchContact(phone: string) {
+  activePhone.value = phone
+  store.userPhone = phone
+  store.isLoggedIn = true
+  input.value = ''
+  loadOrders()
+}
+
+function addContact(phone: string) {
+  if (!contacts.value.find(c => c.phone === phone)) {
+    contacts.value.push({ phone, lastMsg: '', time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })
+    saveContacts()
+  }
+}
+
+function saveContacts() {
+  localStorage.setItem('smartcs_contacts', JSON.stringify(contacts.value))
+}
+
+function saveMessageMap() {
+  localStorage.setItem('smartcs_msg_map', JSON.stringify(messageMap.value))
+}
+
+async function loadOrders() {
+  if (!activePhone.value) return
+  orderLoading.value = true
+  try {
+    const res = await businessApi.queryOrders(activePhone.value)
+    const data = (res as any)?.orders || (res as any)?.data?.orders || []
+    // 拉每条订单的详情
+    const full = await Promise.all(
+      data.map(async (o: any) => {
+        try {
+          const detail = await businessApi.getOrder(o.order_id)
+          return (detail as any) || o
+        } catch { return o }
+      })
+    )
+    orders.value = full
+  } catch { orders.value = [] }
+  orderLoading.value = false
+}
+
+function askAboutOrder(orderId: number) {
+  quick(`帮我查一下订单 #${orderId}`)
+}
+
+function quickReturn(orderId: number) {
+  quick(`订单号${orderId}，我要退货`)
 }
 
 function quick(text: string) {
@@ -87,231 +208,143 @@ function quick(text: string) {
 
 function send() {
   const text = input.value.trim()
-  if (!text || store.streaming) return
+  if (!text || store.streaming || !activePhone.value) return
   input.value = ''
-  store.pushMessage({ role: 'user', content: text })
-  store.pushMessage({ role: 'assistant', content: '' })
+  addContact(activePhone.value)
+
+  // 推用户消息
+  messageMap.value[activePhone.value] = messageMap.value[activePhone.value] || []
+  messageMap.value[activePhone.value].push({ role: 'user', content: text, time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) } as any)
+  messageMap.value[activePhone.value].push({ role: 'assistant', content: '', time: '' } as any)
+  saveMessageMap()
+
+  // 更新联系人摘要
+  const c = contacts.value.find(c => c.phone === activePhone.value)
+  if (c) { c.lastMsg = text.slice(0, 20) + (text.length > 20 ? '…' : ''); c.time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); saveContacts() }
+
   store.streaming = true
   store.clearToolStatus()
 
-  setTimeout(() => {
-    bodyRef.value?.scrollTo({ top: bodyRef.value.scrollHeight, behavior: 'smooth' })
-  }, 50)
-
-  if (useMock.value) {
-    mockStreamChat(
-      { session_id: store.sessionId, message: text },
-      {
-        onThinking: (t) => { store.setToolStatus(t); store.appendToLast(`\n\n**${t}**\n`) },
-        onToolCall: (t) => { store.setToolStatus(t) },
-        onToken: (t) => { store.clearToolStatus(); store.appendToLast(t) },
-        onRecommend: (data) => { store.clearToolStatus(); const prods = Array.isArray(data) ? data : (data as any)?.products; if (Array.isArray(prods)) store.addProducts(prods as any[]) },
-        onDone: () => { store.clearToolStatus(); store.streaming = false },
-        onError: (err) => { store.clearToolStatus(); store.appendToLast('（连接出错）'); store.streaming = false; console.error(err) },
-      },
-    )
-    return
-  }
+  setTimeout(() => bodyRef.value?.scrollTo({ top: bodyRef.value.scrollHeight, behavior: 'smooth' }), 50)
 
   streamChat(
-    { session_id: store.sessionId, message: text },
+    { session_id: `msg-${activePhone.value}`, message: text },
     {
-      onThinking: (t) => { store.setToolStatus(t); store.appendToLast(`\n\n**${t}**\n`) },
+      onThinking: (t) => { store.setToolStatus(t); appendMsg(`\n\n**${t}**\n`) },
       onToolCall: (t) => { store.setToolStatus(t) },
-      onToken: (t) => { store.clearToolStatus(); store.appendToLast(t) },
-      onRecommend: (data) => { store.clearToolStatus(); const prods = Array.isArray(data) ? data : (data as any)?.products; if (Array.isArray(prods)) store.addProducts(prods as any[]) },
-      onDone: () => { store.clearToolStatus(); store.streaming = false },
-      onError: () => { store.clearToolStatus(); store.appendToLast('（连接出错，请稍后重试）'); store.streaming = false },
+      onToken: (t) => { store.clearToolStatus(); appendMsg(t) },
+      onRecommend: (data) => {
+        store.clearToolStatus()
+        const prods = Array.isArray(data) ? data : (data as any)?.products
+        if (Array.isArray(prods)) {
+          const last = messageMap.value[activePhone.value]?.slice(-1)[0]
+          if (last && last.role === 'assistant') {
+            last.products = prods.map((p: any) => ({
+              id: p.id || p.product_id, name: p.name, price: p.price,
+              image: p.image || p.image_url || '', tags: p.tags || [],
+            }))
+          }
+        }
+      },
+      onDone: () => { store.clearToolStatus(); store.streaming = false; saveMessageMap(); loadOrders() },
+      onError: () => { store.clearToolStatus(); appendMsg('（连接出错，请稍后重试）'); store.streaming = false; saveMessageMap() },
     },
   )
+}
+
+function appendMsg(text: string) {
+  const arr = messageMap.value[activePhone.value]
+  if (!arr) return
+  const last = arr[arr.length - 1]
+  if (last && last.role === 'assistant') last.content += text
+}
+
+// 搜索联系人
+watch(searchPhone, (val) => {
+  if (val && val.length === 11 && /^1\d{10}$/.test(val)) {
+    addContact(val)
+    switchContact(val)
+    searchPhone.value = ''
+  }
+})
+
+// 初始化
+if (store.isLoggedIn && store.userPhone) {
+  activePhone.value = store.userPhone
+  addContact(store.userPhone)
+  loadOrders()
 }
 </script>
 
 <style scoped>
-.chat-page {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  max-width: 800px;
-  margin: 0 auto;
-  background: #f5f7fa;
-}
+.layout { display: flex; height: 100vh; background: #f5f6fa; }
 
-/* ===== 头部 ===== */
+/* ====== 左栏 ====== */
+.left-panel {
+  width: 240px; flex-shrink: 0; background: #fff; border-right: 1px solid #e8e8e8;
+  display: flex; flex-direction: column;
+}
+.left-panel .panel-header { padding: 12px; }
+.contact-list { flex: 1; overflow-y: auto; }
+.contact-item {
+  display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer;
+  border-bottom: 1px solid #f5f5f5; transition: background 0.15s;
+}
+.contact-item:hover, .contact-item.active { background: #f0f5ff; }
+.contact-avatar {
+  width: 36px; height: 36px; border-radius: 50%; background: #409eff; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0;
+}
+.contact-info { flex: 1; min-width: 0; }
+.contact-name { font-size: 14px; font-weight: 500; color: #303133; }
+.contact-msg { font-size: 12px; color: #909399; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contact-time { font-size: 11px; color: #c0c4cc; flex-shrink: 0; }
+
+/* ====== 中栏 ====== */
+.center-panel { flex: 1; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e8e8e8; }
 .chat-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, #409eff 0%, #337ecc 100%);
-  color: #fff;
-  flex-shrink: 0;
+  display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+  background: #fff; border-bottom: 1px solid #f0f0f0; flex-shrink: 0;
 }
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-.header-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-.header-subtitle {
-  font-size: 12px;
-  opacity: 0.8;
-  margin-top: 2px;
-}
-.badge {
-  font-size: 11px;
-  background: rgba(255,255,255,0.25);
-  padding: 2px 10px;
-  border-radius: 10px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-}
-
-/* ===== 消息区 ===== */
-.chat-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px;
-  background: #f5f7fa;
-}
-.chat-body::-webkit-scrollbar {
-  width: 4px;
-}
-.chat-body::-webkit-scrollbar-thumb {
-  background: #dcdfe6;
-  border-radius: 2px;
-}
-
-/* ===== 欢迎区域 ===== */
-.welcome {
-  text-align: center;
-  padding: 60px 20px 40px;
-}
-.welcome-icon {
-  font-size: 56px;
-  margin-bottom: 16px;
-}
-.welcome-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: #303133;
-  margin-bottom: 8px;
-}
-.welcome-desc {
-  font-size: 14px;
-  color: #909399;
-  line-height: 1.6;
-}
-
-/* ===== 工具调用状态 ===== */
+.header-logo { font-weight: 700; font-size: 16px; color: #e60012; }
+.header-sub { font-size: 13px; color: #666; }
+.header-tag { margin-left: auto; }
+.header-status { font-size: 12px; color: #67c23a; }
+.chat-placeholder { padding: 60px 20px; text-align: center; color: #909399; font-size: 14px; }
+.chat-body { flex: 1; overflow-y: auto; padding: 16px; background: #f5f6fa; }
+.quick-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .tool-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  background: #ecf5ff;
-  border: 1px solid #d9ecff;
-  border-radius: 8px;
-  color: #409eff;
-  font-size: 13px;
-  margin-bottom: 12px;
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: #ecf5ff; border-radius: 8px; color: #409eff; font-size: 13px;
 }
+.chat-input { padding: 12px 16px; border-top: 1px solid #f0f0f0; flex-shrink: 0; background: #fff; }
+.input-row { display: flex; gap: 8px; align-items: flex-end; }
+.input-field { flex: 1; }
+.send-btn { flex-shrink: 0; }
 
-/* ===== 快捷操作 ===== */
-.quick-actions {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  padding: 0 20px 16px;
-  flex-shrink: 0;
+/* ====== 右栏 ====== */
+.right-panel {
+  width: 300px; flex-shrink: 0; background: #fff; display: flex; flex-direction: column;
 }
-.quick-btn {
-  padding: 8px 18px;
-  border: 1px solid #e4e7ed;
-  border-radius: 20px;
-  background: #fff;
-  color: #606266;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-  white-space: nowrap;
+.right-panel .panel-header { padding: 12px 16px; font-weight: 600; border-bottom: 1px solid #f0f0f0; }
+.order-list { flex: 1; overflow-y: auto; padding: 8px; }
+.order-card {
+  padding: 12px; margin-bottom: 8px; border: 1px solid #f0f0f0; border-radius: 8px;
+  cursor: pointer; transition: border-color 0.15s;
 }
-.quick-btn:hover {
-  border-color: #409eff;
-  color: #409eff;
-  background: #ecf5ff;
-}
-
-/* ===== 输入区 ===== */
-.chat-input {
-  padding: 12px 20px 20px;
-  background: #fff;
-  border-top: 1px solid #e4e7ed;
-  flex-shrink: 0;
-}
-.input-wrapper {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  background: #f5f7fa;
-  border: 1px solid #e4e7ed;
-  border-radius: 12px;
-  padding: 8px 8px 8px 16px;
-  transition: border-color 0.2s;
-}
-.input-wrapper:focus-within {
-  border-color: #409eff;
-  box-shadow: 0 0 0 2px rgba(64,158,255,0.15);
-}
-.input-wrapper textarea {
-  flex: 1;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 14px;
-  color: #303133;
-  resize: none;
-  font-family: inherit;
-  line-height: 1.5;
-  max-height: 120px;
-}
-.input-wrapper textarea::placeholder {
-  color: #c0c4cc;
-}
-.send-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  border: none;
-  background: #e4e7ed;
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-  flex-shrink: 0;
-}
-.send-btn.active {
-  background: #409eff;
-}
-.send-btn.active:hover {
-  background: #337ecc;
-}
-.send-btn:disabled {
-  cursor: not-allowed;
-}
+.order-card:hover { border-color: #409eff; }
+.order-top { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.order-id { font-weight: 600; color: #303133; }
+.order-status { font-size: 12px; padding: 1px 6px; border-radius: 4px; }
+.s-shipped { background: #e6f7ff; color: #1890ff; }
+.s-done { background: #f6ffed; color: #52c41a; }
+.s-pay { background: #fff7e6; color: #fa8c16; }
+.s-cancel { background: #fff1f0; color: #ff4d4f; }
+.s-paid { background: #f6ffed; color: #52c41a; }
+.order-amount { font-size: 18px; font-weight: 700; color: #e60012; margin: 4px 0; }
+.order-time { font-size: 12px; color: #999; margin-bottom: 6px; }
+.order-items { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.order-item-tag { font-size: 11px; padding: 2px 6px; background: #f5f5f5; border-radius: 3px; }
+.order-more { font-size: 11px; color: #409eff; }
+.order-actions { display: flex; gap: 6px; }
 </style>
