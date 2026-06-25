@@ -53,9 +53,12 @@ async def run(
         yield _done(session_id)
         return
 
-    # ── 加载历史 + 构造消息 ──
+    # ── 加载历史 + 构造消息（含用户身份）───
     history = await session_manager.get_history(session_id)
-    messages: list[dict] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    system_content = _SYSTEM_PROMPT
+    if user_id:
+        system_content += f"\n\n【当前用户手机号：{user_id}，已通过登录验证。查询订单/物流时直接使用该手机号，不要再反问。】"
+    messages: list[dict] = [{"role": "system", "content": system_content}]
     messages.extend(history)
     messages.append({"role": "user", "content": message})
 

@@ -22,8 +22,8 @@ def _order_brief(order: Order) -> dict:
     }
 
 
-async def query_by_phone(db: AsyncSession, phone: str, limit: int = 10) -> list[dict]:
-    """按手机号查询最近订单（倒序）。手机号不存在时返回空列表。"""
+async def query_by_phone(db: AsyncSession, phone: str, limit: int = 50) -> list[dict]:
+    """按手机号查询最近订单（倒序），默认 50 条。手机号不存在时返回空列表。"""
     user = (
         await db.execute(select(User).where(User.phone == phone))
     ).scalar_one_or_none()
