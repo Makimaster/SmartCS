@@ -5,7 +5,7 @@
       <div v-html="rendered"></div>
       <div v-if="products?.length" class="product-cards">
         <div v-for="p in products" :key="p.id" class="product-card">
-          <img :src="p.image" :alt="p.name" class="product-img" />
+          <div class="product-img-placeholder">{{ p.name[0] }}</div>
           <div class="product-info">
             <div class="product-name">{{ p.name }}</div>
             <div class="product-price">¥{{ p.price.toFixed(2) }}</div>
@@ -71,11 +71,18 @@ function escapeHtml(s: string) {
   background: #f7f8fa;
   border-radius: 6px;
 }
-.product-img {
+.product-img-placeholder {
   width: 60px;
   height: 60px;
-  object-fit: cover;
-  border-radius: 4px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #409eff, #67c23a);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 .product-info {
   flex: 1;

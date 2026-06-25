@@ -2,7 +2,14 @@
 import json
 import re
 
-from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult
+from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult, RecommendedProduct
+
+
+def categories_mismatch(intent: str | None, products: list[RecommendedProduct]) -> bool:
+    """判断产品列表中是否有匹配 intent 类目的商品。"""
+    if not intent or not products:
+        return False
+    return not any(p.category == intent for p in products)
 from app.services.llm.client import llm_client
 from app.services.recommend.mock_catalog import list_products
 from app.services.recommend import product_embedding
@@ -149,12 +156,16 @@ def _rule_extract_needs(text: str) -> NeedTags:
     category_intent = None
     if any(word in text for word in ["礼物", "送", "生日", "纪念日"]):
         category_intent = "礼品"
-    elif any(word in text for word in ["手机壳", "耳机", "键盘", "数码"]):
+    elif any(word in text for word in ["手机壳", "耳机", "键盘", "数码", "手机", "电脑", "充电"]):
         category_intent = "3C数码"
-    elif any(word in text for word in ["零食", "饼干", "夜宵"]):
-        category_intent = "食品零食"
-    elif any(word in text for word in ["护肤", "口红", "洁面"]):
-        category_intent = "美妆护肤"
+    elif any(word in text for word in ["零食", "饼干", "夜宵", "食品", "吃的", "饮料", "牛奶", "坚果"]):
+        category_intent = "食品"
+    elif any(word in text for word in ["护肤", "口红", "洁面", "美妆", "化妆", "面膜"]):
+        category_intent = "美妆"
+    elif any(word in text for word in ["衣服", "裤子", "裙子", "鞋", "帽子", "服饰"]):
+        category_intent = "服饰"
+    elif any(word in text for word in ["家居", "桌子", "椅子", "床", "收纳", "窗帘"]):
+        category_intent = "家居"
 
     must_have: list[str] = []
     if re.search(r"\d+以内", text) or "便宜" in text or "平价" in text:
@@ -295,6 +306,13 @@ async def recommend(
     products = list_products(category=needs.category_intent)
     if not products:
         products = list_products()
+
+    # 如果 mock 没有匹配的类目，回退到真 DB 商品表
+    if db is not None and (not products or categories_mismatch(needs.category_intent, products)):
+        from app.services.recommend.hot_recommender import top_n as hot_top_n
+        db_products = await hot_top_n(db=db, category=needs.category_intent or "", limit=limit * 2)
+        if db_products:
+            products = db_products
 
     ranked = rank_by_tags(products, needs, limit=limit)
     reason = "根据你的需求，我优先匹配了预算、场景、对象和风格都更接近的商品。"

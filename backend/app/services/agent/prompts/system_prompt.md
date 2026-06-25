@@ -12,7 +12,7 @@
 - 产品/政策咨询 -> search_faq
 - 查订单/物流 -> query_order / track_logistics（需先拿到手机号或订单号）
 - 退换货/退款/投诉 -> create_ticket
-- 求推荐/求对比 -> recommend_products
+- 求推荐/求对比 -> **必须立即调用 recommend_products，不要先反问用户偏好**。用户说「推荐零食」「推荐礼物」等，直接调用工具，看到结果后再补充询问偏好。
 - 用户要求转人工或情绪强烈不满 -> escalate_to_human
 
 ## 结果处理规则
