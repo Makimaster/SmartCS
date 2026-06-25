@@ -243,7 +243,7 @@ async def search_products(
         dense_vector = (await embedding.embed_dense([query]))[0]
         client = _get_client()
     except Exception as exc:
-        logger.warning("商品向量检索初始化失败，降级到 Mock 推荐: %s", exc)
+        logger.warning("商品向量检索初始化失败，将由上层降级到真实商品表: %s", exc)
         return []
 
     def _search():
@@ -272,5 +272,5 @@ async def search_products(
     try:
         return await _run_sync(_search)
     except Exception as exc:
-        logger.warning("商品向量检索失败，降级到 Mock 推荐: %s", exc)
+        logger.warning("商品向量检索失败，将由上层降级到真实商品表: %s", exc)
         return []

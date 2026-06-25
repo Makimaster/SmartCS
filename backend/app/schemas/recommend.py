@@ -46,6 +46,7 @@ class PersonalizedRequest(BaseModel):
     category: str | None = None
     price_min: float | None = Field(default=None, ge=0)
     price_max: float | None = Field(default=None, ge=0)
+    slots: dict = Field(default_factory=dict)
 
 
 class RecommendedProduct(BaseModel):

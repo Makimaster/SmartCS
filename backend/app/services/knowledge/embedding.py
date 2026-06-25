@@ -16,6 +16,8 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+DASHSCOPE_MAX_BATCH_SIZE = 10
+
 # ---------------------------------------------------------------------------
 # 客户端初始化
 # ---------------------------------------------------------------------------
@@ -31,6 +33,10 @@ def _get_client() -> AsyncOpenAI:
         api_key=_get_api_key(),
         base_url=settings.EMBEDDING_BASE_URL,
     )
+
+
+def _effective_batch_size() -> int:
+    return max(1, min(settings.EMBEDDING_BATCH_SIZE, DASHSCOPE_MAX_BATCH_SIZE))
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +92,7 @@ async def embed_texts(texts: list[str]) -> list[dict[str, Any]]:
                 raise RuntimeError(f"Embedding API 调用失败: {e}") from e
 
     # 分批 + 并发
-    batch_size = settings.EMBEDDING_BATCH_SIZE
+    batch_size = _effective_batch_size()
     tasks = []
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
@@ -126,7 +132,7 @@ async def embed_sparse(texts: list[str]) -> list[dict[str, float]]:
         import httpx
 
         sparse_results: list[dict[str, float]] = []
-        batch_size = settings.EMBEDDING_BATCH_SIZE
+        batch_size = _effective_batch_size()
         semaphore = asyncio.Semaphore(settings.EMBEDDING_MAX_CONCURRENCY)
 
         async def _sparse_batch(batch: list[str]) -> list[dict[str, float]]:

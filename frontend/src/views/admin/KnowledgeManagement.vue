@@ -13,19 +13,42 @@
       </el-select>
       <el-button type="primary" @click="loadFAQs">搜索</el-button>
       <el-button @click="handleImport">批量导入</el-button>
+      <el-button
+        type="danger"
+        :disabled="!selectedRows.length"
+        @click="handleBatchDelete"
+      >
+        批量删除
+      </el-button>
       <input ref="fileInput" type="file" accept=".md,.json" style="display: none" @change="onFileSelect" />
     </div>
 
-    <el-table :data="tableData" border>
+    <div class="stats-bar">
+      <el-tag type="info">总计 {{ stats.total }} 条</el-tag>
+      <el-tag v-for="item in stats.categories" :key="item.name" type="success">
+        {{ item.name }} {{ item.count }}
+      </el-tag>
+    </div>
+
+    <el-table :data="tableData" border @selection-change="handleSelectionChange">
+      <el-table-column type="selection" width="45" />
       <el-table-column prop="id" label="ID" width="60" />
       <el-table-column prop="question" label="问题" min-width="200" />
       <el-table-column prop="answer" label="答案" min-width="300" show-overflow-tooltip />
       <el-table-column prop="category" label="类目" width="80" />
       <el-table-column prop="source_file" label="来源文件" width="160" />
-      <el-table-column label="操作" width="150">
+      <el-table-column label="操作" width="230">
         <template #default="{ row }">
           <el-button size="small" @click="openEditModal(row)">编辑</el-button>
           <el-button size="small" type="danger" @click="handleDelete(row.id)">删除</el-button>
+          <el-button
+            v-if="row.source_file"
+            size="small"
+            type="warning"
+            @click="handleDeleteSource(row.source_file)"
+          >
+            删来源
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -100,7 +123,24 @@ const form = ref({
 })
 const searchQuery = ref('')
 const searchResults = ref<KnowledgeItem[]>([])
+const selectedRows = ref<KnowledgeItem[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
+const stats = ref<{ total: number; categories: Array<{ name: string; count: number }> }>({
+  total: 0,
+  categories: [],
+})
+
+async function loadStats() {
+  const result = await knowledgeApi.stats() as any
+  const byCategory = result.by_category || {}
+  stats.value = {
+    total: result.total || 0,
+    categories: Object.entries(byCategory).map(([name, count]) => ({
+      name,
+      count: Number(count),
+    })),
+  }
+}
 
 async function loadFAQs() {
   const selectedCategory = category.value === 'all' ? undefined : category.value
@@ -165,12 +205,35 @@ async function saveFAQ() {
   }
   dialogVisible.value = false
   loadFAQs()
+  loadStats()
 }
 
 async function handleDelete(id: string) {
   await knowledgeApi.remove(id)
   ElMessage.success('删除成功')
   loadFAQs()
+  loadStats()
+}
+
+function handleSelectionChange(rows: KnowledgeItem[]) {
+  selectedRows.value = rows
+}
+
+async function handleBatchDelete() {
+  const ids = selectedRows.value.map(row => row.id).filter(Boolean)
+  if (!ids.length) return
+  const result = await knowledgeApi.batchDelete(ids) as any
+  ElMessage.success(`已删除 ${result.deleted_count || 0} 条`)
+  selectedRows.value = []
+  loadFAQs()
+  loadStats()
+}
+
+async function handleDeleteSource(sourceFile: string) {
+  const result = await knowledgeApi.removeBySource(sourceFile) as any
+  ElMessage.success(`已删除来源文件 ${sourceFile} 的 ${result.deleted_count || 0} 条`)
+  loadFAQs()
+  loadStats()
 }
 
 function handleImport() {
@@ -184,6 +247,7 @@ async function onFileSelect(event: Event) {
     await knowledgeApi.upload(file)
     ElMessage.success(`导入成功：${file.name}`)
     loadFAQs()
+    loadStats()
   }
   target.value = ''
 }
@@ -204,6 +268,7 @@ function getScoreColor(score: number): string {
 }
 
 loadFAQs()
+loadStats()
 </script>
 
 <style scoped>
@@ -221,6 +286,12 @@ loadFAQs()
   gap: 10px;
   margin-bottom: 20px;
   align-items: center;
+}
+.stats-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 .search-test {
   margin-top: 30px;

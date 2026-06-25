@@ -8,8 +8,10 @@ export const businessApi = {
   createTicket: (payload: Record<string, unknown>) =>
     request.post('/business/ticket/create', payload),
   getTicket: (ticketId: number) => request.get(`/business/ticket/${ticketId}`),
+  getPolicy: (type: string) => request.get(`/business/ticket/policy/${type}`),
   searchProducts: (params: Record<string, unknown>) =>
     request.get('/business/products/search', { params }),
+  getProduct: (productId: number) => request.get(`/business/products/${productId}`),
   listTickets: (params: { status?: string; page?: number; size?: number }) =>
     request.get('/business/tickets', { params }),
   updateTicketStatus: (ticketId: number, status: string) =>

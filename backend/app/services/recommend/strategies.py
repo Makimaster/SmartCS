@@ -6,6 +6,45 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.recommend import PersonalizedRequest, RecommendationResult
 from app.services.recommend import collaborative, hot_recommender, llm_recommender
 
+POPULAR_CATEGORIES = ["3C数码", "服饰", "美妆", "食品", "家居"]
+SEMANTIC_CATEGORY_WORDS = [
+    "礼品",
+    "礼物",
+    "手机壳",
+    "耳机",
+    "键盘",
+    "数码",
+    "手机",
+    "电脑",
+    "充电",
+    "零食",
+    "饼干",
+    "夜宵",
+    "食品",
+    "吃的",
+    "饮料",
+    "牛奶",
+    "坚果",
+    "护肤",
+    "口红",
+    "洁面",
+    "美妆",
+    "化妆",
+    "面膜",
+    "衣服",
+    "裤子",
+    "裙子",
+    "鞋",
+    "帽子",
+    "服饰",
+    "家居",
+    "桌子",
+    "椅子",
+    "床",
+    "收纳",
+    "窗帘",
+]
+
 
 def _history_text(req: PersonalizedRequest) -> str:
     parts = [message.content for message in req.conversation_history]
@@ -32,8 +71,46 @@ def _asks_for_hot(text: str) -> bool:
 def _has_semantic_need(text: str) -> bool:
     return any(
         word in text
-        for word in ["推荐", "送", "礼物", "预算", "适合", "宿舍", "通勤", "旅行", "高颜值", "精致", "实用"]
+        for word in [
+            "推荐",
+            "送",
+            "礼物",
+            "预算",
+            "适合",
+            "宿舍",
+            "通勤",
+            "旅行",
+            "高颜值",
+            "精致",
+            "实用",
+            *SEMANTIC_CATEGORY_WORDS,
+        ]
     )
+
+
+async def _diverse_hot_products(db: AsyncSession | None, limit: int):
+    """宽泛热门推荐按类目各取候选，避免永远返回全局销量前几名。"""
+    products = []
+    seen_ids = set()
+    for category in POPULAR_CATEGORIES:
+        for product in await hot_recommender.top_n(db=db, category=category, limit=1):
+            if product.product_id in seen_ids:
+                continue
+            seen_ids.add(product.product_id)
+            products.append(product)
+            break
+        if len(products) >= limit:
+            return products
+
+    if len(products) < limit:
+        for product in await hot_recommender.top_n(db=db, category="", limit=limit):
+            if product.product_id in seen_ids:
+                continue
+            seen_ids.add(product.product_id)
+            products.append(product)
+            if len(products) >= limit:
+                break
+    return products
 
 
 async def recommend(
@@ -61,7 +138,12 @@ async def recommend(
                 )
 
     if _asks_for_hot(text) or not _has_semantic_need(text):
-        products = await hot_recommender.top_n(db=db, category=req.category or "", limit=req.limit)
+        if req.category:
+            products = await hot_recommender.top_n(db=db, category=req.category, limit=req.limit)
+            route_reason = "指定类目热门推荐"
+        else:
+            products = await _diverse_hot_products(db=db, limit=req.limit)
+            route_reason = "跨类目热门推荐"
         return RecommendationResult(
             strategy="popular",
             reason="当前需求较宽泛，先为你推荐近期热门商品。",
@@ -70,11 +152,16 @@ async def recommend(
                 "fallback": False,
                 "retrieval_count": len(products),
                 "filtered_count": len(products),
-                "route_reason": "热门或冷启动推荐",
+                "route_reason": route_reason,
             },
         )
 
-    semantic_result = await llm_recommender.recommend(req.conversation_history, limit=req.limit, db=db)
+    semantic_result = await llm_recommender.recommend(
+        req.conversation_history,
+        limit=req.limit,
+        db=db,
+        slots=req.slots,
+    )
     if semantic_result.products:
         return semantic_result
 

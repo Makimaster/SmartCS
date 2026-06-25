@@ -51,6 +51,7 @@ GET query：`session_id=string&message=string&user_id=string?`
 **接口清单**
 - `POST /upload`（multipart 文件，`.md/.txt/.json/.csv`）→ `{filename, chunk_count, inserted, status}`；同名文件重传幂等（先删旧版本再入库）
 - `DELETE /{doc_id}` → `{doc_id, deleted}`
+- `POST /batch-delete`，入参 `{ids:["doc_id"]}` → `{requested_count, deleted_count, failed_ids}`
 - `DELETE /source/{source_file}` → `{source_file, deleted_count}`
 - `GET /stats` → `{total, by_category}`
 - `POST /search`，入参 `{query, top_k=5(1..50), category?}` → `{query, results:[{question, answer, category, score, metadata}]}`
@@ -76,7 +77,7 @@ GET query：`session_id=string&message=string&user_id=string?`
 ### 模块 3 业务 `/api/business`
 - 订单：`POST /order/query` · `GET /order/{id}`
 - 物流：`GET /logistics/{order_id}`
-- 售后：`POST /ticket/create` · `GET /ticket/{id}` · `GET /ticket/policy/{type}`
+- 售后：`POST /ticket/create` · `GET /tickets` · `GET /ticket/{id}` · `GET /ticket/policy/{type}`
 - 商品：`GET /products/search` · `GET /products/{id}`
 
 #### 3.1 `POST /order/query` 按手机号查订单

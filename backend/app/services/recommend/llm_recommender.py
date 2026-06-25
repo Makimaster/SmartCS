@@ -1,8 +1,20 @@
-"""L2 会话理解推荐。"""
+"""基于意图槽位的语义推荐。"""
 import json
 import re
 
+from app.config import settings
 from app.schemas.recommend import ChatMessage, NeedTags, RecommendationResult, RecommendedProduct
+
+
+DB_CATEGORY_ALIASES = {
+    "3C": "3C数码",
+    "数码": "3C数码",
+    "食品零食": "食品",
+    "家居百货": "家居",
+    "美妆护肤": "美妆",
+    "服饰配件": "服饰",
+}
+VIRTUAL_CATEGORY_INTENTS = {"礼品"}
 
 
 def categories_mismatch(intent: str | None, products: list[RecommendedProduct]) -> bool:
@@ -10,7 +22,14 @@ def categories_mismatch(intent: str | None, products: list[RecommendedProduct]) 
     if not intent or not products:
         return False
     return not any(p.category == intent for p in products)
-from app.services.llm.client import llm_client
+
+
+def _db_category(category: str | None) -> str:
+    if not category:
+        return ""
+    if category in VIRTUAL_CATEGORY_INTENTS:
+        return ""
+    return DB_CATEGORY_ALIASES.get(category, category)
 from app.services.recommend.mock_catalog import list_products
 from app.services.recommend import product_embedding
 from app.services.recommend.scoring import rank_by_tags
@@ -154,18 +173,18 @@ def _rule_extract_needs(text: str) -> NeedTags:
     age_group = "学生党" if "学生" in text or "学生党" in text else None
 
     category_intent = None
-    if any(word in text for word in ["礼物", "送", "生日", "纪念日"]):
-        category_intent = "礼品"
-    elif any(word in text for word in ["手机壳", "耳机", "键盘", "数码", "手机", "电脑", "充电"]):
+    if any(word in text for word in ["手机壳", "耳机", "键盘", "数码", "手机", "电脑", "充电"]):
         category_intent = "3C数码"
     elif any(word in text for word in ["零食", "饼干", "夜宵", "食品", "吃的", "饮料", "牛奶", "坚果"]):
-        category_intent = "食品"
+        category_intent = "食品零食"
     elif any(word in text for word in ["护肤", "口红", "洁面", "美妆", "化妆", "面膜"]):
-        category_intent = "美妆"
+        category_intent = "美妆护肤"
     elif any(word in text for word in ["衣服", "裤子", "裙子", "鞋", "帽子", "服饰"]):
-        category_intent = "服饰"
+        category_intent = "服饰配件"
     elif any(word in text for word in ["家居", "桌子", "椅子", "床", "收纳", "窗帘"]):
-        category_intent = "家居"
+        category_intent = "家居百货"
+    elif any(word in text for word in ["礼物", "送", "生日", "纪念日"]):
+        category_intent = "礼品"
 
     must_have: list[str] = []
     if re.search(r"\d+以内", text) or "便宜" in text or "平价" in text:
@@ -187,72 +206,48 @@ def _rule_extract_needs(text: str) -> NeedTags:
     )
 
 
-async def _llm_extract_needs(
-    conversation_history: list[ChatMessage | dict],
-) -> NeedTags | None:
-    messages = [{"role": "system", "content": NEED_EXTRACTION_PROMPT}]
-    messages.extend(
-        {
-            "role": message.get("role", "user") if isinstance(message, dict) else message.role,
-            "content": message.get("content", "") if isinstance(message, dict) else message.content,
-        }
-        for message in conversation_history
-    )
-    response = await llm_client.chat(
-        messages,
-        temperature=0.1,
-        max_tokens=400,
-        response_format={"type": "json_object"},
-    )
-    parsed = _parse_json_response(response)
-    return NeedTags(
-        budget_min=_to_float(parsed.get("budget_min")),
-        budget_max=_to_float(parsed.get("budget_max")),
-        gender_target=parsed.get("gender_target") or None,
-        age_group=parsed.get("age_group") or None,
-        style=parsed.get("style") or None,
-        scenario=parsed.get("scenario") or None,
-        category_intent=parsed.get("category_intent") or None,
-        gift_for=parsed.get("gift_for") or None,
-        must_have=_normalize_list(parsed.get("must_have")),
-        avoid=_normalize_list(parsed.get("avoid")),
-    )
+def _normalize_category(category: object) -> str | None:
+    if category is None or category == "":
+        return None
+    return DB_CATEGORY_ALIASES.get(str(category).strip(), str(category).strip())
 
 
-def _merge_needs(rule_needs: NeedTags, llm_needs: NeedTags | None) -> NeedTags:
-    if llm_needs is None:
-        return rule_needs
+def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
+    slots = slots or {}
+    rule_needs = _rule_extract_needs(fallback_text)
+    category = _normalize_category(slots.get("category")) or rule_needs.category_intent
+    product_name = str(slots.get("product_name") or "").strip()
+    if product_name and not category:
+        category = _rule_extract_needs(product_name).category_intent
+    budget_min = _to_float(slots.get("price_min"))
+    budget_max = _to_float(slots.get("price_max"))
+
     return NeedTags(
         budget_min=(
-            rule_needs.budget_min
-            if rule_needs.budget_min is not None
-            else llm_needs.budget_min
+            budget_min
+            if budget_min is not None
+            else rule_needs.budget_min
         ),
         budget_max=(
-            rule_needs.budget_max
-            if rule_needs.budget_max is not None
-            else llm_needs.budget_max
+            budget_max
+            if budget_max is not None
+            else rule_needs.budget_max
         ),
-        gender_target=rule_needs.gender_target or llm_needs.gender_target,
-        age_group=rule_needs.age_group or llm_needs.age_group,
-        style=rule_needs.style or llm_needs.style,
-        scenario=rule_needs.scenario or llm_needs.scenario,
-        category_intent=rule_needs.category_intent or llm_needs.category_intent,
-        gift_for=rule_needs.gift_for or llm_needs.gift_for,
-        must_have=list(dict.fromkeys([*rule_needs.must_have, *llm_needs.must_have])),
-        avoid=list(dict.fromkeys([*rule_needs.avoid, *llm_needs.avoid])),
+        gender_target=rule_needs.gender_target,
+        age_group=rule_needs.age_group,
+        style=rule_needs.style,
+        scenario=rule_needs.scenario,
+        category_intent=category,
+        gift_for=rule_needs.gift_for,
+        must_have=rule_needs.must_have,
+        avoid=rule_needs.avoid,
     )
 
 
 async def extract_needs(conversation_history: list[ChatMessage | dict]) -> NeedTags:
-    """规则优先，并用真实 LLM 补充隐含推荐需求。"""
+    """兼容旧调用：只做轻量规则抽取，不再调用推荐模块内部 LLM。"""
     text = _conversation_text(conversation_history)
-    rule_needs = _rule_extract_needs(text)
-    try:
-        llm_needs = await _llm_extract_needs(conversation_history)
-    except Exception:
-        llm_needs = None
-    return _merge_needs(rule_needs, llm_needs)
+    return _needs_from_slots({}, text)
 
 
 def _build_search_query(text: str, needs: NeedTags) -> str:
@@ -267,22 +262,39 @@ def _build_search_query(text: str, needs: NeedTags) -> str:
     return " ".join(part for part in parts if part).strip()
 
 
+def _filter_by_budget(
+    products: list[RecommendedProduct],
+    needs: NeedTags,
+) -> list[RecommendedProduct]:
+    filtered = products
+    if needs.budget_min is not None:
+        filtered = [product for product in filtered if product.price >= needs.budget_min]
+    if needs.budget_max is not None:
+        filtered = [product for product in filtered if product.price <= needs.budget_max]
+    return filtered or products
+
+
 async def recommend(
     conversation_history: list[ChatMessage | dict],
     limit: int = 5,
     db: object | None = None,
+    slots: dict | None = None,
 ) -> RecommendationResult:
     """基于会话需求标签返回语义推荐结果。"""
     text = _conversation_text(conversation_history)
-    needs = await extract_needs(conversation_history)
+    needs = _needs_from_slots(slots, text)
     if db is not None:
         query = _build_search_query(text, needs)
-        vector_products = await product_embedding.search_products(
-            query=query,
-            limit=limit,
-            category=needs.category_intent,
-        )
+        try:
+            vector_products = await product_embedding.search_products(
+                query=query,
+                limit=limit,
+                category=_db_category(needs.category_intent) or None,
+            )
+        except Exception:
+            vector_products = []
         if vector_products:
+            filtered_products = _filter_by_budget(vector_products, needs)[:limit]
             return RecommendationResult(
                 strategy="semantic",
                 reason="根据你的自然语言需求，我优先从真实商品向量库召回语义相近商品。",
@@ -293,26 +305,27 @@ async def recommend(
                             "reason": product.reason or "与当前需求语义相似，来自商品向量库召回。"
                         }
                     )
-                    for product in vector_products
+                    for product in filtered_products
                 ],
                 debug_info={
                     "fallback": False,
                     "retrieval_count": len(vector_products),
-                    "filtered_count": len(vector_products),
+                    "filtered_count": len(filtered_products),
                     "route_reason": "Milvus 商品向量语义召回",
                 },
             )
 
-    products = list_products(category=needs.category_intent)
-    if not products:
-        products = list_products()
-
-    # 如果 mock 没有匹配的类目，回退到真 DB 商品表
-    if db is not None and (not products or categories_mismatch(needs.category_intent, products)):
+        # 向量检索不可用或为空时，真实链路降级到真实商品表，不静默混入 Mock。
         from app.services.recommend.hot_recommender import top_n as hot_top_n
-        db_products = await hot_top_n(db=db, category=needs.category_intent or "", limit=limit * 2)
+        db_products = await hot_top_n(db=db, category=_db_category(needs.category_intent), limit=limit * 2)
         if db_products:
             products = db_products
+        else:
+            products = []
+    else:
+        products = list_products(category=needs.category_intent)
+        if not products:
+            products = list_products()
 
     ranked = rank_by_tags(products, needs, limit=limit)
     reason = "根据你的需求，我优先匹配了预算、场景、对象和风格都更接近的商品。"

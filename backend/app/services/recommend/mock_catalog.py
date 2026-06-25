@@ -5,6 +5,13 @@
 """
 from app.schemas.recommend import RecommendedProduct
 
+CATEGORY_ALIASES = {
+    "食品": "食品零食",
+    "家居": "家居百货",
+    "美妆": "美妆护肤",
+    "服饰": "服饰配件",
+}
+
 MOCK_PRODUCTS: list[dict] = [
     {
         "product_id": 101,
@@ -290,6 +297,7 @@ def _to_product(item: dict, score: float = 0, reason: str = "") -> RecommendedPr
 def list_products(category: str | None = None, limit: int | None = None) -> list[RecommendedProduct]:
     items = MOCK_PRODUCTS
     if category:
+        category = CATEGORY_ALIASES.get(category, category)
         items = [item for item in items if item["category"] == category]
     products = [_to_product(item) for item in items]
     if limit is not None:

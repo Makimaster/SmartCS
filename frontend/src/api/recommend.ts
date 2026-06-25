@@ -8,4 +8,5 @@ export const recommendApi = {
     request.get('/recommend/hot', { params: { category, limit } }),
   related: (productId: number, limit = 5) =>
     request.get(`/recommend/related/${productId}`, { params: { limit } }),
+  rebuildEmbeddings: () => request.post('/recommend/products/rebuild-embeddings'),
 }

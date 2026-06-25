@@ -13,7 +13,18 @@
           :class="['session-item', { active: s.id === activeSessionId }]"
           @click="switchSession(s.id)"
         >
-          <div class="session-title">{{ s.title }}</div>
+          <div class="session-top">
+            <div class="session-title">{{ s.title }}</div>
+            <el-button
+              class="session-delete"
+              size="small"
+              text
+              type="danger"
+              @click.stop="deleteSession(s.id)"
+            >
+              删除
+            </el-button>
+          </div>
           <div class="session-preview">{{ s.lastMsg || '新会话' }}</div>
           <div class="session-time">{{ s.time }}</div>
         </div>
@@ -103,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useChatStore, type ChatMessage } from '@/stores/chat'
 import { streamChat } from '@/api/chat'
@@ -143,16 +154,37 @@ function saveState() {
   localStorage.setItem(`smartcs_msgs_${store.userPhone}`, JSON.stringify(messageMap.value))
 }
 
+function scrollToBottom(behavior: ScrollBehavior = 'smooth') {
+  nextTick(() => {
+    bodyRef.value?.scrollTo({ top: bodyRef.value.scrollHeight, behavior })
+  })
+}
+
 function newSession() {
   const id = `s-${Date.now()}`
   sessions.value.unshift({ id, title: `会话 ${sessions.value.length + 1}`, lastMsg: '', time: '' })
   messageMap.value[id] = []
   activeSessionId.value = id
   saveState()
+  scrollToBottom('auto')
 }
 
 function switchSession(id: string) {
   activeSessionId.value = id
+  scrollToBottom('auto')
+}
+
+function deleteSession(id: string) {
+  const index = sessions.value.findIndex(s => s.id === id)
+  if (index < 0) return
+  sessions.value.splice(index, 1)
+  delete messageMap.value[id]
+  if (activeSessionId.value === id) {
+    activeSessionId.value = sessions.value[Math.min(index, sessions.value.length - 1)]?.id || ''
+  }
+  if (!sessions.value.length) newSession()
+  saveState()
+  scrollToBottom('auto')
 }
 
 function doLogout() {
@@ -204,7 +236,7 @@ function send() {
 
   store.streaming = true
   store.clearToolStatus()
-  setTimeout(() => bodyRef.value?.scrollTo({ top: bodyRef.value.scrollHeight, behavior: 'smooth' }), 50)
+  scrollToBottom()
 
   streamChat({ session_id: `msg-${activeSessionId.value}`, message: text, user_id: store.userPhone }, {
     onThinking: (t) => { store.setToolStatus(t); appendMsg(`\n\n**${t}**\n`) },
@@ -228,10 +260,19 @@ function appendMsg(text: string) {
   const arr = messageMap.value[activeSessionId.value]
   const last = arr?.[arr.length - 1]
   if (last?.role === 'assistant') last.content += text
+  scrollToBottom()
 }
 
 // 如果没有会话，自动创建一个
 if (!sessions.value.length) newSession()
+
+onMounted(() => {
+  scrollToBottom('auto')
+})
+
+watch(currentMessages, () => {
+  scrollToBottom()
+}, { deep: true })
 </script>
 
 <style scoped>
@@ -248,7 +289,10 @@ if (!sessions.value.length) newSession()
   padding: 12px; cursor: pointer; border-bottom: 1px solid #f5f5f5; transition: background 0.15s;
 }
 .session-item:hover, .session-item.active { background: #f0f5ff; }
+.session-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .session-title { font-size: 14px; font-weight: 500; color: #303133; margin-bottom: 4px; }
+.session-delete { opacity: 0; flex-shrink: 0; }
+.session-item:hover .session-delete { opacity: 1; }
 .session-preview { font-size: 12px; color: #909399; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-time { font-size: 11px; color: #c0c4cc; margin-top: 2px; }
 .panel-footer { padding: 10px 12px; border-top: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }

@@ -8,6 +8,9 @@ handler 统一签名 (arguments: dict, context: dict) -> Awaitable[dict]：
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from app.services.dialog import intent_router
+from app.services.dialog.intents import Intent
+
 
 @dataclass
 class Tool:
@@ -112,9 +115,31 @@ async def _recommend_products(args: dict, ctx: dict) -> dict:
     from app.schemas.recommend import ChatMessage, PersonalizedRequest
     from app.services.recommend import strategies
     query = args["query"]
+    history = []
+    for message in ctx.get("history") or []:
+        role = message.get("role") if isinstance(message, dict) else getattr(message, "role", None)
+        content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+        if role in {"user", "assistant", "system"} and content:
+            history.append(ChatMessage(role=role, content=content))
+    history.append(ChatMessage(role="user", content=query))
+    try:
+        slots = await intent_router.fill_slots(
+            query,
+            Intent.PRODUCT_RECOMMEND,
+            history=[message.model_dump() for message in history[:-1]],
+        )
+    except Exception:
+        slots = {}
     req = PersonalizedRequest(
-        conversation_history=[ChatMessage(role="user", content=query)],
-        current_query=query, limit=args.get("limit", 5))
+        conversation_history=history,
+        current_query=query,
+        user_id=ctx.get("user_id"),
+        limit=args.get("limit", 5),
+        category=slots.get("category"),
+        price_min=slots.get("price_min"),
+        price_max=slots.get("price_max"),
+        slots=slots,
+    )
     result = await strategies.recommend(req, ctx.get("db"))
     return result.model_dump()
 
