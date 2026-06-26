@@ -4,7 +4,7 @@
     <aside class="left-panel">
       <div class="panel-header">
         <span>会话列表</span>
-        <el-button size="small" type="primary" @click="newSession">新会话</el-button>
+        <button class="btn-new-session" @click="newSession">新会话</button>
       </div>
       <div class="session-list">
         <div
@@ -15,15 +15,7 @@
         >
           <div class="session-top">
             <div class="session-title">{{ s.title }}</div>
-            <el-button
-              class="session-delete"
-              size="small"
-              text
-              type="danger"
-              @click.stop="deleteSession(s.id)"
-            >
-              删除
-            </el-button>
+            <button class="session-delete" @click.stop="deleteSession(s.id)">删除</button>
           </div>
           <div class="session-preview">{{ s.lastMsg || '新会话' }}</div>
           <div class="session-time">{{ s.time }}</div>
@@ -31,17 +23,17 @@
         <el-empty v-if="!sessions.length" description="点击「新会话」开始" :image-size="40" />
       </div>
       <div class="panel-footer">
-        <span class="user-phone">📱 {{ store.userPhone }}</span>
-        <el-button size="small" text @click="doLogout">退出</el-button>
+        <span class="user-phone">{{ store.userPhone }}</span>
+        <button class="btn-logout" @click="doLogout">退出</button>
       </div>
     </aside>
 
     <!-- ====== 中栏：聊天 ====== -->
     <main class="center-panel">
       <header class="chat-header">
-        <span class="header-logo">SmartCS</span>
+        <span class="header-logo">SMARTCS</span>
         <span class="header-sub">智能客服</span>
-        <el-tag size="small" type="info">AI 助手</el-tag>
+        <span class="header-tag">AI 助手</span>
       </header>
 
       <div class="chat-body" ref="bodyRef">
@@ -66,21 +58,29 @@
 
       <div class="chat-input" v-if="activeSessionId">
         <div class="quick-row">
-          <el-button size="small" @click="quick('我要查订单')">📦 查订单</el-button>
-          <el-button size="small" @click="quick('我要退货')">🔄 我要退货</el-button>
-          <el-button size="small" @click="quick('有什么优惠活动')">🎁 查优惠</el-button>
-          <el-button size="small" @click="quick('我想要推荐商品')">🛍️ 推荐商品</el-button>
+          <button class="quick-btn" @click="quick('我要查订单')">查订单</button>
+          <button class="quick-btn" @click="quick('我要退货')">我要退货</button>
+          <button class="quick-btn" @click="quick('有什么优惠活动')">查优惠</button>
+          <button class="quick-btn" @click="quick('我想要推荐商品')">推荐商品</button>
         </div>
         <div class="input-row">
           <el-input
             v-model="input"
-            placeholder="Shift+Enter换行，Enter发送"
+            placeholder="输入消息，Enter 发送"
             type="textarea" :rows="1" resize="none"
             :disabled="store.streaming"
+            class="msg-input"
             @keydown.enter.exact.prevent="send"
             @keydown.shift.enter.prevent.stop=""
           />
-          <el-button type="primary" :loading="store.streaming" @click="send">发送</el-button>
+          <button
+            class="btn-send"
+            :disabled="store.streaming || !input.trim()"
+            @click="send"
+          >
+            <el-icon v-if="!store.streaming"><Promotion /></el-icon>
+            <el-icon v-else class="is-loading"><Loading /></el-icon>
+          </button>
         </div>
       </div>
     </main>
@@ -102,8 +102,8 @@
               <span v-for="it in o.items.slice(0,3)" :key="it.product_id" class="order-item-tag">{{ it.name }}</span>
             </div>
             <div class="order-actions">
-              <el-button size="small" @click.stop="quick('帮我查一下订单 #' + o.order_id)">咨询</el-button>
-              <el-button size="small" type="warning" @click.stop="quick('订单号'+o.order_id+'，我要退货')">退货</el-button>
+              <button class="order-action-btn" @click.stop="quick('帮我查一下订单 #' + o.order_id)">咨询</button>
+              <button class="order-action-btn" @click.stop="quick('订单号'+o.order_id+'，我要退货')">退货</button>
             </div>
           </div>
         </template>
@@ -121,7 +121,7 @@ import { streamChat } from '@/api/chat'
 import { businessApi } from '@/api/business'
 import ChatBubble from '@/components/ChatBubble.vue'
 import TypingIndicator from '@/components/TypingIndicator.vue'
-import { Loading } from '@element-plus/icons-vue'
+import { Loading, Promotion } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const store = useChatStore()
@@ -276,57 +276,352 @@ watch(currentMessages, () => {
 </script>
 
 <style scoped>
-.layout { display: flex; height: 100vh; background: #f5f6fa; }
+.layout {
+  display: flex;
+  height: 100vh;
+  background: #f1efe8;
+  font-family:
+    'Sarasa Gothic SC',
+    'Source Han Sans SC',
+    'PingFang SC',
+    'Microsoft YaHei',
+    -apple-system,
+    sans-serif;
+}
 
 /* ====== 左栏 ====== */
 .left-panel {
-  width: 240px; flex-shrink: 0; background: #fff; border-right: 1px solid #e8e8e8;
-  display: flex; flex-direction: column;
+  width: 240px;
+  flex-shrink: 0;
+  background: #fff;
+  border-right: 1px solid #e5e0da;
+  display: flex;
+  flex-direction: column;
 }
-.panel-header { padding: 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 600; border-bottom: 1px solid #f0f0f0; }
-.session-list { flex: 1; overflow-y: auto; }
+.panel-header {
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+  color: #4a1b0c;
+  border-bottom: 1px solid #f0ede8;
+}
+.btn-new-session {
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #993c1d;
+  background: #fff;
+  border: 1px solid #993c1d;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.btn-new-session:hover {
+  background: #993c1d;
+  color: #fff;
+}
+
+.session-list {
+  flex: 1;
+  overflow-y: auto;
+}
 .session-item {
-  padding: 12px; cursor: pointer; border-bottom: 1px solid #f5f5f5; transition: background 0.15s;
+  position: relative;
+  padding: 12px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid #f5f2ee;
+  transition: background 0.15s;
+  border-left: 3px solid transparent;
 }
-.session-item:hover, .session-item.active { background: #f0f5ff; }
-.session-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.session-title { font-size: 14px; font-weight: 500; color: #303133; margin-bottom: 4px; }
-.session-delete { opacity: 0; flex-shrink: 0; }
-.session-item:hover .session-delete { opacity: 1; }
-.session-preview { font-size: 12px; color: #909399; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-time { font-size: 11px; color: #c0c4cc; margin-top: 2px; }
-.panel-footer { padding: 10px 12px; border-top: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.session-item:hover {
+  background: #faf8f5;
+}
+.session-item.active {
+  background: #faece7;
+  border-left-color: #993c1d;
+}
+.session-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.session-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: #4a1b0c;
+  margin-bottom: 4px;
+}
+.session-delete {
+  opacity: 0;
+  flex-shrink: 0;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: #c0b8ae;
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.session-item:hover .session-delete {
+  opacity: 1;
+}
+.session-delete:hover {
+  color: #d85a30;
+  background: #faece7;
+}
+.session-preview {
+  font-size: 12px;
+  color: #b4b2a9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-time {
+  font-size: 11px;
+  color: #c4c0b8;
+  margin-top: 2px;
+}
+.panel-footer {
+  padding: 10px 14px;
+  border-top: 1px solid #f0ede8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #4a1b0c;
+}
+.btn-logout {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #b4b2a9;
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.btn-logout:hover {
+  color: #d85a30;
+}
 
 /* ====== 中栏 ====== */
-.center-panel { flex: 1; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #e8e8e8; }
-.chat-header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #f0f0f0; flex-shrink: 0; }
-.header-logo { font-weight: 700; font-size: 16px; color: #e60012; }
-.header-sub { font-size: 13px; color: #666; }
-.chat-placeholder { padding: 60px 20px; text-align: center; color: #909399; font-size: 14px; }
-.chat-body { flex: 1; overflow-y: auto; padding: 16px; background: #f5f6fa; }
-.quick-row { display: flex; gap: 8px; padding-bottom: 8px; flex-wrap: wrap; }
-.tool-status { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #ecf5ff; border-radius: 8px; color: #409eff; font-size: 13px; }
-.chat-input { padding: 8px 16px 12px; border-top: 1px solid #f0f0f0; flex-shrink: 0; background: #fff; }
-.input-row { display: flex; gap: 8px; align-items: flex-end; }
-.input-row :first-child { flex: 1; }
+.center-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-right: 1px solid #e5e0da;
+}
+.chat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #fff;
+  border-bottom: 1px solid #f0ede8;
+  flex-shrink: 0;
+}
+.header-logo {
+  font-weight: 800;
+  font-size: 16px;
+  color: #993c1d;
+  letter-spacing: 1px;
+}
+.header-sub {
+  font-size: 13px;
+  color: #888780;
+}
+.header-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: #f5c4b3;
+  color: #993c1d;
+  border-radius: 10px;
+  font-weight: 500;
+}
+.chat-placeholder {
+  padding: 60px 20px;
+  text-align: center;
+  color: #b4b2a9;
+  font-size: 14px;
+}
+.chat-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  background: #faf8f5;
+}
+.quick-row {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+.quick-btn {
+  padding: 5px 14px;
+  font-size: 12px;
+  color: #5f5e5a;
+  background: #f5f3ef;
+  border: none;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.quick-btn:hover {
+  background: #faece7;
+  color: #993c1d;
+}
+.tool-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #faece7;
+  border-radius: 8px;
+  color: #993c1d;
+  font-size: 13px;
+}
+.chat-input {
+  padding: 8px 16px 12px;
+  border-top: 1px solid #f0ede8;
+  flex-shrink: 0;
+  background: #fff;
+}
+.input-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+.msg-input {
+  flex: 1;
+}
+.msg-input :deep(.el-textarea__inner) {
+  background: #faf8f5;
+  border: 1px solid #e5e0da;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: #4a1b0c;
+  resize: none;
+  line-height: 1.5;
+}
+.msg-input :deep(.el-textarea__inner):focus {
+  border-color: #d85a30;
+  background: #fff;
+}
+.msg-input :deep(.el-textarea__inner)::placeholder {
+  color: #c4c0b8;
+}
+.btn-send {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #d85a30;
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 18px;
+  transition: background 0.15s;
+}
+.btn-send:hover:not(:disabled) {
+  background: #c44d28;
+}
+.btn-send:disabled {
+  background: #e5e0da;
+  color: #c4c0b8;
+  cursor: not-allowed;
+}
 
 /* ====== 右栏 ====== */
-.right-panel { width: 300px; flex-shrink: 0; background: #fff; display: flex; flex-direction: column; }
-.right-panel .panel-header { padding: 12px 16px; font-weight: 600; border-bottom: 1px solid #f0f0f0; }
-.order-list { flex: 1; overflow-y: auto; padding: 8px; }
-.order-card {
-  padding: 12px; margin-bottom: 8px; border: 1px solid #f0f0f0; border-radius: 8px;
-  cursor: pointer; transition: border-color 0.15s;
+.right-panel {
+  width: 300px;
+  flex-shrink: 0;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
 }
-.order-card:hover { border-color: #409eff; }
-.order-top { display: flex; justify-content: space-between; margin-bottom: 4px; }
-.order-id { font-weight: 600; color: #303133; }
-.order-amount { font-size: 18px; font-weight: 700; color: #e60012; margin: 4px 0; }
-.order-time { font-size: 12px; color: #999; margin-bottom: 6px; }
-.order-items { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.order-item-tag { font-size: 11px; padding: 2px 6px; background: #f5f5f5; border-radius: 3px; }
-.order-actions { display: flex; gap: 6px; }
-.order-status { font-size: 12px; padding: 1px 6px; border-radius: 4px; }
+.right-panel .panel-header {
+  padding: 12px 16px;
+  font-weight: 600;
+  border-bottom: 1px solid #f0ede8;
+}
+.order-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+.order-card {
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid #f0ede8;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.order-card:hover {
+  border-color: #d85a30;
+}
+.order-top {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.order-id {
+  font-weight: 600;
+  color: #4a1b0c;
+}
+.order-amount {
+  font-size: 18px;
+  font-weight: 700;
+  color: #993c1d;
+  margin: 4px 0;
+}
+.order-time {
+  font-size: 12px;
+  color: #b4b2a9;
+  margin-bottom: 6px;
+}
+.order-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.order-item-tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  background: #f5f3ef;
+  border-radius: 3px;
+  color: #5f5e5a;
+}
+.order-actions {
+  display: flex;
+  gap: 8px;
+}
+.order-action-btn {
+  padding: 4px 0;
+  font-size: 12px;
+  color: #b4b2a9;
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.order-action-btn:hover {
+  color: #d85a30;
+}
+.order-status {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
 .s-shipped { background: #e6f7ff; color: #1890ff; }
 .s-done { background: #f6ffed; color: #52c41a; }
 .s-pay { background: #fff7e6; color: #fa8c16; }
