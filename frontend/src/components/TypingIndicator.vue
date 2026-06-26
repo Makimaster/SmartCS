@@ -16,7 +16,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #c0c4cc;
+  background: #c4c0b8;
   animation: blink 1.2s infinite both;
 }
 .typing span:nth-child(2) {
