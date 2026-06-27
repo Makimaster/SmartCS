@@ -154,10 +154,13 @@ def _semantic_slots(req: PersonalizedRequest) -> dict:
 
 def _filter_by_request_price(products: list, req: PersonalizedRequest) -> list:
     filtered = products
-    if req.price_min is not None:
-        filtered = [product for product in filtered if product.price >= req.price_min]
-    if req.price_max is not None:
-        filtered = [product for product in filtered if product.price <= req.price_max]
+    query_min, query_max = _extract_budget(req.current_query or "")
+    price_min = req.price_min if req.price_min is not None else query_min
+    price_max = req.price_max if req.price_max is not None else query_max
+    if price_min is not None:
+        filtered = [product for product in filtered if product.price >= price_min]
+    if price_max is not None:
+        filtered = [product for product in filtered if product.price <= price_max]
     return filtered
 
 

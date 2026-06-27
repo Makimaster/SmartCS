@@ -79,6 +79,41 @@ async def test_strategy_hot_request_uses_current_query_category(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_strategy_hot_request_uses_current_query_budget(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct
+
+    async def fake_top_n(db=None, category="", limit=5):
+        return [
+            RecommendedProduct(
+                product_id=1,
+                name="预算内热门零食",
+                category="食品",
+                price=99,
+                description="符合当前预算",
+            ),
+            RecommendedProduct(
+                product_id=2,
+                name="超预算热门零食",
+                category="食品",
+                price=699,
+                description="超过当前预算",
+            ),
+        ]
+
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐热门商品")],
+        current_query="看看500以内的热门零食",
+        limit=5,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "popular"
+    assert [product.product_id for product in result.products] == [1]
+
+
+@pytest.mark.asyncio
 async def test_strategy_applies_price_filters_to_popular_results(monkeypatch):
     from app.schemas.recommend import RecommendedProduct
 
