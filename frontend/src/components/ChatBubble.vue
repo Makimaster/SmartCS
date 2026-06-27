@@ -7,16 +7,32 @@
     <div class="bubble">
       <!-- eslint-disable-next-line vue/no-v-html -->
       <div v-html="rendered"></div>
-      <div v-if="products?.length" class="product-cards">
-        <div v-for="p in products" :key="p.id" class="product-card">
-          <div class="product-thumb">
-            <span>{{ p.name[0] }}</span>
+      <div v-if="products?.length" class="product-section">
+        <div class="section-title">推荐商品</div>
+        <div class="product-cards">
+          <div v-for="p in products" :key="p.id" class="product-card" @click="recordClick(p)">
+            <div class="product-thumb">{{ p.name[0] }}</div>
+            <div class="product-info">
+              <div class="product-name">{{ p.name }}</div>
+              <div class="product-price">¥{{ p.price.toFixed(2) }}</div>
+              <div class="product-tags">
+                <span v-for="tag in p.tags" :key="tag" class="tag">{{ tag }}</span>
+              </div>
+            </div>
           </div>
-          <div class="product-info">
-            <div class="product-name">{{ p.name }}</div>
-            <div class="product-price">¥{{ p.price.toFixed(2) }}</div>
-            <div class="product-tags">
-              <span v-for="tag in p.tags" :key="tag" class="tag">{{ tag }}</span>
+        </div>
+      </div>
+      <div v-if="alternatives?.length" class="product-section alternative-section">
+        <div class="section-title">可参考替代方向</div>
+        <div class="product-cards">
+          <div v-for="p in alternatives" :key="p.id" class="product-card alternative-card" @click="recordClick(p)">
+            <div class="product-thumb alternative-img">{{ p.name[0] }}</div>
+            <div class="product-info">
+              <div class="product-name">{{ p.name }}</div>
+              <div class="product-price">¥{{ p.price.toFixed(2) }}</div>
+              <div class="product-tags">
+                <span v-for="tag in p.tags" :key="tag" class="tag alternative-tag">{{ tag }}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -32,18 +48,63 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { marked } from 'marked'
 import type { Product } from '@/stores/chat'
+import { useChatStore } from '@/stores/chat'
+import { recommendApi } from '@/api/recommend'
 
-const props = defineProps<{ role: 'user' | 'assistant'; content: string; products?: Product[] }>()
+const props = defineProps<{
+  role: 'user' | 'assistant'
+  content: string
+  products?: Product[]
+  alternatives?: Product[]
+}>()
+
+const store = useChatStore()
+const exposedKeys = new Set<string>()
 
 const rendered = computed(() =>
   props.role === 'assistant' ? marked.parse(props.content || '') : escapeHtml(props.content),
 )
 
+watch(
+  () => [props.products, props.alternatives],
+  () => {
+    for (const product of [...(props.products || []), ...(props.alternatives || [])]) {
+      const key = `${product.requestId || ''}:${product.id}:exposure`
+      if (!product.requestId || exposedKeys.has(key)) continue
+      exposedKeys.add(key)
+      void recordEvent(product, 'exposure')
+    }
+  },
+  { deep: true, immediate: true },
+)
+
 function escapeHtml(s: string) {
   return s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string)
+}
+
+function recordClick(product: Product) {
+  void recordEvent(product, 'click')
+}
+
+async function recordEvent(product: Product, eventType: 'exposure' | 'click') {
+  const productId = Number(product.id)
+  if (!product.requestId || !Number.isFinite(productId)) return
+  try {
+    await recommendApi.recordEvent({
+      event_type: eventType,
+      request_id: product.requestId,
+      product_id: productId,
+      strategy: product.strategy || 'semantic',
+      position: product.position || 1,
+      session_id: store.sessionId,
+      user_id: store.userPhone || undefined,
+    })
+  } catch {
+    // 推荐反馈不能影响主聊天链路。
+  }
 }
 </script>
 
@@ -102,13 +163,19 @@ function escapeHtml(s: string) {
   border-radius: 4px 10px 10px 10px;
   color: #4a1b0c;
 }
-
-/* ====== 商品推荐卡片 ====== */
+.product-section {
+  margin-top: 12px;
+}
+.section-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #606266;
+}
 .product-cards {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 12px;
 }
 .product-card {
   display: flex;
@@ -118,6 +185,7 @@ function escapeHtml(s: string) {
   border-radius: 10px;
   border: 1px solid #f0ede8;
   box-shadow: 0 2px 8px rgba(74, 27, 12, 0.04);
+  cursor: pointer;
 }
 .product-thumb {
   width: 56px;
@@ -131,6 +199,14 @@ function escapeHtml(s: string) {
   font-size: 20px;
   font-weight: 700;
   flex-shrink: 0;
+}
+.alternative-card {
+  border: 1px dashed #dcdfe6;
+  background: #fbfbfc;
+}
+.alternative-img {
+  background: #f4f4f5;
+  color: #606266;
 }
 .product-info {
   flex: 1;
@@ -164,8 +240,10 @@ function escapeHtml(s: string) {
   color: #993c1d;
   border-radius: 4px;
 }
-
-/* ---- 用户侧卡片覆盖 ---- */
+.alternative-tag {
+  background: #f4f4f5;
+  color: #606266;
+}
 .user .product-card {
   background: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.15);
