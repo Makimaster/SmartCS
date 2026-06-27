@@ -1,5 +1,6 @@
 """推荐排序与过滤工具函数。"""
 from app.schemas.recommend import NeedTags, RecommendedProduct, RecommendationStrategyConfig
+from app.services.recommend.taxonomy import categories_match
 
 GIFT_FOR_ALIASES = {
     "女朋友": ["送女友", "女生", "情侣"],
@@ -8,13 +9,6 @@ GIFT_FOR_ALIASES = {
     "妈妈": ["长辈", "实用"],
     "长辈": ["长辈", "实用"],
 }
-CATEGORY_EQUIVALENTS = [
-    {"3C", "数码", "3C数码"},
-    {"食品", "食品零食", "零食"},
-    {"家居", "家居百货"},
-    {"美妆", "美妆护肤"},
-    {"服饰", "服饰配件"},
-]
 
 
 def budget_matches(product: RecommendedProduct, needs: NeedTags) -> bool:
@@ -93,17 +87,6 @@ def profile_score(product: RecommendedProduct, profile: dict | None) -> float:
     if price_min is not None and price_max is not None and price_min <= product.price <= price_max:
         score += 0.5
     return score
-
-
-def categories_match(left: str | None, right: str | None) -> bool:
-    if not left or not right:
-        return False
-    if left == right:
-        return True
-    for family in CATEGORY_EQUIVALENTS:
-        if left in family and right in family:
-            return True
-    return False
 
 
 def rank_by_tags(

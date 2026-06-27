@@ -15,24 +15,14 @@ from app.services.recommend.product_matcher import (
     explicit_product_name,
     filter_by_product_name,
 )
+from app.services.recommend.taxonomy import (
+    VIRTUAL_CATEGORY_INTENTS,
+    category_family,
+    db_category,
+    normalize_category,
+)
 
 
-DB_CATEGORY_ALIASES = {
-    "3C": "3C数码",
-    "数码": "3C数码",
-    "食品零食": "食品",
-    "家居百货": "家居",
-    "美妆护肤": "美妆",
-    "服饰配件": "服饰",
-}
-VIRTUAL_CATEGORY_INTENTS = {"礼品"}
-CATEGORY_EQUIVALENTS = {
-    "3C数码": {"3C", "数码", "3C数码"},
-    "食品": {"食品", "食品零食", "零食"},
-    "家居": {"家居", "家居百货"},
-    "美妆": {"美妆", "美妆护肤"},
-    "服饰": {"服饰", "服饰配件"},
-}
 PRODUCT_KEYWORDS = [
     "智能手机",
     "手机",
@@ -62,22 +52,6 @@ def categories_mismatch(intent: str | None, products: list[RecommendedProduct]) 
     return not any(p.category == intent for p in products)
 
 
-def _db_category(category: str | None) -> str:
-    if not category:
-        return ""
-    if category in VIRTUAL_CATEGORY_INTENTS:
-        return ""
-    return DB_CATEGORY_ALIASES.get(category, category)
-
-
-def _category_family(category: str | None) -> set[str]:
-    if not category:
-        return set()
-    normalized = _db_category(category)
-    for family in CATEGORY_EQUIVALENTS.values():
-        if category in family or normalized in family:
-            return family
-    return {category, normalized}
 from app.services.recommend import product_embedding
 from app.services.recommend.scoring import rank_by_tags
 
@@ -215,16 +189,10 @@ def _rule_extract_needs(text: str) -> NeedTags:
     )
 
 
-def _normalize_category(category: object) -> str | None:
-    if category is None or category == "":
-        return None
-    return DB_CATEGORY_ALIASES.get(str(category).strip(), str(category).strip())
-
-
 def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
     slots = slots or {}
     rule_needs = _rule_extract_needs(fallback_text)
-    category = _normalize_category(slots.get("category")) or rule_needs.category_intent
+    category = normalize_category(slots.get("category")) or rule_needs.category_intent
     product_name = str(slots.get("product_name") or "").strip()
     if product_name and not category:
         category = _rule_extract_needs(product_name).category_intent
@@ -289,7 +257,7 @@ async def _recall_db_products(
     limit: int,
 ) -> list[RecommendedProduct]:
     statement = select(Product)
-    category = _db_category(needs.category_intent)
+    category = db_category(needs.category_intent)
     if category:
         statement = statement.where(Product.category == category)
     statement = statement.where(Product.stock > 0).limit(max(limit * 5, 20))
@@ -357,10 +325,10 @@ def _filter_by_category(
 ) -> list[RecommendedProduct]:
     if not category or category in VIRTUAL_CATEGORY_INTENTS:
         return products
-    allowed = _category_family(category)
+    allowed = category_family(category)
     return [
         product for product in products
-        if product.category in allowed or _db_category(product.category) in allowed
+        if product.category in allowed or db_category(product.category) in allowed
     ]
 
 
@@ -434,7 +402,7 @@ async def recommend(
             vector_products = await product_embedding.search_products(
                 query=query,
                 limit=limit,
-                category=_db_category(needs.category_intent) or None,
+                category=db_category(needs.category_intent) or None,
             )
         except Exception:
             vector_products = []
