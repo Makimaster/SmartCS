@@ -249,6 +249,48 @@ async def test_semantic_recommender_uses_avoid_terms_from_slots(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_semantic_recommender_uses_structured_preference_slots_for_ranking(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=821,
+                name="普通零食",
+                category="食品",
+                price=59,
+                description="日常零食",
+                tags=["零食"],
+                score=10,
+            ),
+            RecommendedProduct(
+                product_id=822,
+                name="办公室健康坚果",
+                category="食品",
+                price=69,
+                description="适合办公室分享的健康零食",
+                tags=["办公室", "健康", "零食"],
+                score=1,
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐一些"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "食品",
+            "scenario": "办公室",
+            "must_have": ["健康"],
+        },
+    )
+
+    assert result.need_tags.scenario == "办公室"
+    assert result.need_tags.must_have == ["健康"]
+    assert [product.product_id for product in result.products] == [822, 821]
+
+
+@pytest.mark.asyncio
 async def test_semantic_recommender_filters_vector_results_by_budget(monkeypatch):
     async def fake_search(query, limit=5, category=None):
         return [
