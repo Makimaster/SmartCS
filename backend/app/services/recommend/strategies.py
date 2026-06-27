@@ -73,6 +73,13 @@ def _asks_for_hot(text: str) -> bool:
     return any(word in text for word in ["热门", "销量", "爆款", "排行榜"])
 
 
+def _category_from_query(text: str) -> str | None:
+    for category, words in QUERY_CATEGORY_RULES:
+        if any(word in text for word in words):
+            return category
+    return None
+
+
 def _has_semantic_need(text: str) -> bool:
     return any(
         word in text
@@ -139,10 +146,9 @@ def _semantic_slots(req: PersonalizedRequest) -> dict:
             if marker in query:
                 category_text = query.split(marker, 1)[1]
                 break
-        for category, words in QUERY_CATEGORY_RULES:
-            if any(word in category_text for word in words):
-                slots["category"] = category
-                break
+        category = _category_from_query(category_text)
+        if category:
+            slots["category"] = category
     return slots
 
 
@@ -229,8 +235,9 @@ async def recommend(
         not _has_semantic_need(route_text)
         and not _continues_semantic_need(route_text, req)
     ):
-        if req.category:
-            products = await hot_recommender.top_n(db=db, category=req.category, limit=req.limit)
+        hot_category = _category_from_query(route_text) or req.category
+        if hot_category:
+            products = await hot_recommender.top_n(db=db, category=hot_category, limit=req.limit)
             route_reason = "指定类目热门推荐"
         else:
             preferred_categories = profile.get("preferred_categories") if isinstance(profile, dict) else []

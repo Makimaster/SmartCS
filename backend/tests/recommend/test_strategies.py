@@ -57,6 +57,28 @@ async def test_strategy_explicit_hot_request_ignores_stale_semantic_slots(monkey
 
 
 @pytest.mark.asyncio
+async def test_strategy_hot_request_uses_current_query_category(monkeypatch):
+    calls = []
+
+    async def fake_top_n(db=None, category="", limit=5):
+        calls.append((category, limit))
+        return []
+
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="刚才推荐耳机")],
+        current_query="看看热门零食排行榜",
+        slots={"category": "3C数码", "product_name": "耳机"},
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "popular"
+    assert calls == [("食品", 3)]
+
+
+@pytest.mark.asyncio
 async def test_strategy_applies_price_filters_to_popular_results(monkeypatch):
     from app.schemas.recommend import RecommendedProduct
 
