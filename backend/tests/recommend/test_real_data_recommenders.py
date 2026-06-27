@@ -291,6 +291,47 @@ async def test_semantic_recommender_uses_structured_preference_slots_for_ranking
 
 
 @pytest.mark.asyncio
+async def test_semantic_recommender_uses_age_group_slot_for_ranking(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=831,
+                name="普通宿舍好物",
+                category="家居",
+                price=59,
+                description="宿舍收纳",
+                tags=["宿舍"],
+                score=10,
+            ),
+            RecommendedProduct(
+                product_id=832,
+                name="学生党宿舍台灯",
+                category="家居",
+                price=69,
+                description="适合学生宿舍",
+                tags=["学生党", "宿舍"],
+                score=1,
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐一些宿舍用品"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "家居",
+            "scenario": "宿舍",
+            "age_group": "学生党",
+        },
+    )
+
+    assert result.need_tags.age_group == "学生党"
+    assert [product.product_id for product in result.products] == [832, 831]
+
+
+@pytest.mark.asyncio
 async def test_semantic_recommender_filters_vector_results_by_budget(monkeypatch):
     async def fake_search(query, limit=5, category=None):
         return [
