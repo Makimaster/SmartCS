@@ -418,6 +418,36 @@ async def test_strategy_routes_related_query_to_collaborative():
 
 
 @pytest.mark.asyncio
+async def test_strategy_uses_inline_product_id_for_related_query(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct
+
+    called = {}
+
+    async def fake_related(db=None, product_id=0, limit=5):
+        called["product_id"] = product_id
+        return [
+            RecommendedProduct(
+                product_id=201,
+                name="类似商品",
+                category="3C数码",
+                price=199,
+                description="与当前商品类似",
+            )
+        ]
+
+    monkeypatch.setattr("app.services.recommend.strategies.collaborative.related", fake_related)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="这个101有没有类似款")],
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert called["product_id"] == 101
+    assert [product.product_id for product in result.products] == [201]
+
+
+@pytest.mark.asyncio
 async def test_strategy_uses_recent_product_context_for_related_query(monkeypatch):
     from app.schemas.recommend import RecommendedProduct
 
@@ -450,3 +480,35 @@ async def test_strategy_uses_recent_product_context_for_related_query(monkeypatc
     assert called["product_id"] == 101
     assert result.strategy == "collaborative"
     assert [product.product_id for product in result.products] == [202]
+
+
+@pytest.mark.asyncio
+async def test_strategy_does_not_treat_budget_as_related_product_id(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct
+
+    called = {}
+
+    async def fake_related(db=None, product_id=0, limit=5):
+        called["product_id"] = product_id
+        return [
+            RecommendedProduct(
+                product_id=203,
+                name="预算内类似商品",
+                category="3C数码",
+                price=899,
+                description="适合替代当前商品",
+            )
+        ]
+
+    monkeypatch.setattr("app.services.recommend.strategies.collaborative.related", fake_related)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="assistant", content="为你推荐了这款耳机")],
+        current_query="1000以内有没有类似款",
+        slots={"recent_product_ids": [101]},
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert called["product_id"] == 101
+    assert [product.product_id for product in result.products] == [203]
