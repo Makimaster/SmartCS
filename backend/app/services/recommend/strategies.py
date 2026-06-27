@@ -66,7 +66,7 @@ def _recent_product_id(req: PersonalizedRequest) -> int | None:
 
 
 def _asks_for_related(text: str) -> bool:
-    return any(word in text for word in ["类似", "相关", "搭配", "同款", "买了这个", "这个"])
+    return any(word in text for word in ["类似", "相关", "搭配", "同款", "买了这个"])
 
 
 def _asks_for_hot(text: str) -> bool:
