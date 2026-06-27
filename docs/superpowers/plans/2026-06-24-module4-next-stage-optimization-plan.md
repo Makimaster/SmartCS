@@ -33,7 +33,7 @@
 - 订单共现关联推荐
 - 更多过滤与排序规则
 
-第二阶段目标是把现有真实链路做稳、做准、做可验收。每项增强都必须保持 Mock 兜底能力，避免 PostgreSQL、Milvus 或 Embedding 服务不可用时影响基础业务验证。
+第二阶段目标是把现有真实链路做稳、做准、做可验收。生产推荐链路不再使用 Mock 商品池兜底：Milvus 或 Embedding 服务不可用时只能降级到真实商品表关键词/类目召回；真实数据源不可用时返回空推荐并给出明确原因。
 
 ### 第三阶段：企业级扩展
 
@@ -61,7 +61,7 @@
 - `rebuild_all(db=db)` 从 PostgreSQL `products` 表读取商品。
 - 每个商品生成向量文本并写入 `product_embeddings`。
 - `search_products(query, category, limit)` 返回 `RecommendedProduct` 列表。
-- 语义推荐优先使用 Milvus 召回；Milvus 不可用时回退 Mock 商品池。
+- 语义推荐优先使用 Milvus 召回；Milvus 不可用或为空时降级到真实商品表关键词/类目召回，不回退 Mock 商品池或热门推荐。
 - `debug_info` 能体现召回数量、过滤数量和是否回退。
 
 - [ ] **Step 2: 补充向量检索单测**
@@ -172,7 +172,7 @@ Expected: 提交只包含 Milvus 商品检索验收相关改动。
 - 当 `db` 可用时，优先使用 `order_items` 计算与目标商品同单出现的商品。
 - 排序优先级为：共现次数降序，其次 `products.sales_count` 降序。
 - 排除目标商品自身。
-- 若共现结果为空或数据库不可用，回退 Mock 共购与标签相似逻辑。
+- 若共现结果为空或数据库不可用，返回空关联结果并给出明确原因，不回退 Mock 共购或热门推荐。
 
 - [ ] **Step 2: 补充订单共现测试**
 
@@ -189,17 +189,16 @@ async def test_collaborative_uses_order_item_cooccurrence_when_db_available():
     assert "共现" in products[0].reason
 ```
 
-- [ ] **Step 3: 补充 Mock 回退测试**
+- [ ] **Step 3: 补充无 Mock 回退测试**
 
-在 `backend/tests/recommend/test_collaborative.py` 中确保覆盖：
+在 `backend/tests/recommend/test_real_data_recommenders.py` 中确保覆盖：
 
 ```python
 @pytest.mark.asyncio
-async def test_related_falls_back_to_mock_when_db_unavailable():
+async def test_related_returns_empty_when_db_unavailable():
     products = await related(db=None, product_id=101, limit=3)
 
-    assert products
-    assert all(product.product_id != 101 for product in products)
+    assert products == []
 ```
 
 - [ ] **Step 4: 运行关联推荐测试**
@@ -292,7 +291,7 @@ def test_rank_by_tags_prefers_budget_and_category_match():
 
 - [ ] **Step 4: 在语义推荐中保留二次排序**
 
-确认 `backend/app/services/recommend/llm_recommender.py` 中，无论候选来自 Milvus 还是 Mock，都经过 `rank_by_tags` 做二次排序。
+确认 `backend/app/services/recommend/llm_recommender.py` 中，无论候选来自 Milvus 还是真实商品表，都经过 `rank_by_tags` 做二次排序。
 
 - [ ] **Step 5: 运行排序与语义推荐测试**
 
