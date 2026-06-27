@@ -107,6 +107,14 @@ def _to_float(value: object) -> float | None:
         return None
 
 
+def _slot_list(value: object) -> list[str]:
+    if value is None or value == "":
+        return []
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return [str(value).strip()]
+
+
 def _rule_extract_needs(text: str) -> NeedTags:
     budget_min, budget_max = _extract_budget(text)
 
@@ -212,12 +220,12 @@ def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
         ),
         gender_target=rule_needs.gender_target,
         age_group=rule_needs.age_group,
-        style=rule_needs.style,
-        scenario=rule_needs.scenario,
+        style=str(slots.get("style") or rule_needs.style or "").strip() or None,
+        scenario=str(slots.get("scenario") or rule_needs.scenario or "").strip() or None,
         category_intent=category,
-        gift_for=rule_needs.gift_for,
-        must_have=rule_needs.must_have,
-        avoid=rule_needs.avoid,
+        gift_for=str(slots.get("gift_for") or rule_needs.gift_for or "").strip() or None,
+        must_have=[*rule_needs.must_have, *_slot_list(slots.get("must_have"))],
+        avoid=[*rule_needs.avoid, *_slot_list(slots.get("avoid"))],
     )
 
 

@@ -209,6 +209,46 @@ async def test_semantic_recommender_uses_request_slots_without_llm_extraction(mo
 
 
 @pytest.mark.asyncio
+async def test_semantic_recommender_uses_avoid_terms_from_slots(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=811,
+                name="精致口红礼盒",
+                category="美妆",
+                price=199,
+                description="适合送礼的口红",
+                tags=["精致", "口红"],
+            ),
+            RecommendedProduct(
+                product_id=812,
+                name="精致香氛礼盒",
+                category="美妆",
+                price=188,
+                description="适合送礼的香氛",
+                tags=["精致", "香氛"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "送女朋友礼物"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "美妆",
+            "gift_for": "女朋友",
+            "style": "精致",
+            "avoid": ["口红"],
+        },
+    )
+
+    assert result.need_tags.avoid == ["口红"]
+    assert [product.product_id for product in result.products] == [812]
+
+
+@pytest.mark.asyncio
 async def test_semantic_recommender_filters_vector_results_by_budget(monkeypatch):
     async def fake_search(query, limit=5, category=None):
         return [
