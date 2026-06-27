@@ -165,6 +165,17 @@ async def recommend(
                         "route_reason": "识别到类似款或搭配款需求",
                     },
                 )
+        return RecommendationResult(
+            strategy="collaborative",
+            reason="暂时没有找到与当前商品相关的搭配或类似商品。",
+            products=[],
+            debug_info={
+                "fallback": False,
+                "retrieval_count": 0,
+                "filtered_count": 0,
+                "route_reason": "识别到类似款或搭配款需求，但暂无关联商品",
+            },
+        )
 
     if _asks_for_hot(text) or not _has_semantic_need(text):
         if req.category:
