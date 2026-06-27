@@ -5,7 +5,7 @@ from app.services.recommend.strategies import recommend
 
 
 @pytest.mark.asyncio
-async def test_strategy_routes_clear_need_to_semantic():
+async def test_strategy_routes_clear_need_to_semantic_without_mock_products():
     req = PersonalizedRequest(
         conversation_history=[ChatMessage(role="user", content="送女朋友礼物，预算200左右，精致一点")]
     )
@@ -13,7 +13,7 @@ async def test_strategy_routes_clear_need_to_semantic():
     result = await recommend(req=req, db=None)
 
     assert result.strategy == "semantic"
-    assert result.products
+    assert result.products == []
     assert result.need_tags.gift_for == "女朋友"
 
 
@@ -27,7 +27,51 @@ async def test_strategy_routes_hot_request_to_popular():
     result = await recommend(req=req, db=None)
 
     assert result.strategy == "popular"
-    assert len(result.products) == 3
+    assert result.products == []
+
+
+@pytest.mark.asyncio
+async def test_strategy_applies_price_filters_to_popular_results(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct
+
+    async def fake_top_n(db=None, category="", limit=5):
+        return [
+            RecommendedProduct(
+                product_id=1,
+                name="低价商品",
+                category="食品",
+                price=50,
+                description="低于筛选价",
+            ),
+            RecommendedProduct(
+                product_id=2,
+                name="匹配商品",
+                category="食品",
+                price=150,
+                description="匹配筛选价",
+            ),
+            RecommendedProduct(
+                product_id=3,
+                name="高价商品",
+                category="食品",
+                price=500,
+                description="高于筛选价",
+            ),
+        ]
+
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐几个热门商品")],
+        category="食品",
+        price_min=100,
+        price_max=200,
+        limit=5,
+    )
+
+    result = await recommend(req=req, db=None)
+
+    assert result.strategy == "popular"
+    assert [product.product_id for product in result.products] == [2]
 
 
 @pytest.mark.asyncio
@@ -51,6 +95,214 @@ async def test_strategy_routes_broad_hot_request_to_diverse_popular(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_strategy_uses_user_profile_categories_for_broad_hot_request(monkeypatch):
+    calls = []
+
+    async def fake_get_user_profile(db=None, user_id=None, limit=20):
+        return {
+            "user_id": user_id,
+            "preferred_categories": ["食品", "3C数码"],
+            "recent_product_ids": [],
+            "price_min": None,
+            "price_max": None,
+        }
+
+    async def fake_top_n(db=None, category="", limit=5):
+        calls.append((category, limit))
+        return []
+
+    monkeypatch.setattr("app.services.recommend.strategies.user_profile.get_user_profile", fake_get_user_profile)
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐几个热门商品")],
+        user_id="u_001",
+        limit=5,
+    )
+
+    await recommend(req=req, db=object())
+
+    assert calls[:2] == [("食品", 1), ("3C数码", 1)]
+
+
+@pytest.mark.asyncio
+async def test_strategy_passes_user_profile_to_semantic_recommender(monkeypatch):
+    captured = {}
+
+    async def fake_get_user_profile(db=None, user_id=None, limit=20):
+        return {
+            "user_id": user_id,
+            "preferred_categories": ["食品"],
+            "recent_product_ids": [],
+            "price_min": 50.0,
+            "price_max": 200.0,
+        }
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["profile"] = profile
+        captured["config"] = config
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    monkeypatch.setattr("app.services.recommend.strategies.user_profile.get_user_profile", fake_get_user_profile)
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐一些通勤用的东西")],
+        user_id="u_001",
+        limit=5,
+    )
+
+    await recommend(req=req, db=object())
+
+    assert captured["profile"]["preferred_categories"] == ["食品"]
+    assert captured["config"].fallback_strategy == "popular"
+
+
+@pytest.mark.asyncio
+async def test_strategy_merges_top_level_filters_into_semantic_slots(monkeypatch):
+    captured = {}
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["slots"] = slots
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐几款通勤耳机")],
+        category="3C数码",
+        price_min=100,
+        price_max=500,
+        slots={"product_name": "耳机"},
+        limit=5,
+    )
+
+    await recommend(req=req, db=None)
+
+    assert captured["slots"] == {
+        "product_name": "耳机",
+        "category": "3C数码",
+        "price_min": 100,
+        "price_max": 500,
+    }
+
+
+@pytest.mark.asyncio
+async def test_strategy_preserves_semantic_alternatives_without_popular_fallback(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct, RecommendationResult
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        return RecommendationResult(
+            strategy="semantic",
+            reason="没有完全匹配，给出替代方向。",
+            products=[],
+            alternatives=[
+                RecommendedProduct(
+                    product_id=301,
+                    name="替代商品",
+                    category="3C数码",
+                    price=99,
+                    description="替代方向",
+                )
+            ],
+        )
+
+    async def fake_top_n(db=None, category="", limit=5):
+        raise AssertionError("语义推荐已有替代建议时不应回退热门")
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐手机")],
+        slots={"product_name": "手机", "category": "3C数码"},
+        limit=5,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "semantic"
+    assert result.products == []
+    assert [product.product_id for product in result.alternatives] == [301]
+
+
+@pytest.mark.asyncio
+async def test_strategy_can_disable_popular_fallback(monkeypatch):
+    from app.schemas.recommend import RecommendationResult, RecommendationStrategyConfig
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        return RecommendationResult(
+            strategy="semantic",
+            reason="没有召回结果。",
+            products=[],
+            alternatives=[],
+        )
+
+    async def fake_top_n(db=None, category="", limit=5):
+        raise AssertionError("fallback_strategy=none 时不应回退热门")
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐手机")],
+        slots={"product_name": "手机", "category": "3C数码"},
+        limit=5,
+        strategy_config=RecommendationStrategyConfig(fallback_strategy="none"),
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "semantic"
+    assert result.products == []
+    assert result.alternatives == []
+    assert result.debug_info.route_reason == "语义推荐为空，配置禁止热门回退"
+
+
+@pytest.mark.asyncio
+async def test_strategy_does_not_fallback_to_popular_for_clear_semantic_miss(monkeypatch):
+    from app.schemas.recommend import NeedTags, RecommendationResult
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        return RecommendationResult(
+            strategy="semantic",
+            reason="没有召回结果。",
+            need_tags=NeedTags(category_intent="食品零食"),
+            products=[],
+            alternatives=[],
+        )
+
+    async def fake_top_n(db=None, category="", limit=5):
+        raise AssertionError("明确语义需求召回为空时不应回退热门")
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐零食")],
+        slots={"category": "食品"},
+        limit=5,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "semantic"
+    assert result.products == []
+    assert result.alternatives == []
+    assert result.need_tags.category_intent == "食品零食"
+    assert result.debug_info.route_reason == "语义推荐为空，明确需求不回退热门"
+
+
+@pytest.mark.asyncio
 async def test_strategy_routes_category_only_query_to_semantic():
     req = PersonalizedRequest(
         conversation_history=[ChatMessage(role="user", content="有没有零食")],
@@ -61,8 +313,7 @@ async def test_strategy_routes_category_only_query_to_semantic():
 
     assert result.strategy == "semantic"
     assert result.need_tags.category_intent == "食品零食"
-    assert result.products
-    assert {product.category for product in result.products} == {"食品零食"}
+    assert result.products == []
 
 
 @pytest.mark.asyncio
@@ -74,5 +325,5 @@ async def test_strategy_routes_related_query_to_collaborative():
 
     result = await recommend(req=req, db=None)
 
-    assert result.strategy == "collaborative"
-    assert len(result.products) == 3
+    assert result.strategy == "popular"
+    assert result.products == []

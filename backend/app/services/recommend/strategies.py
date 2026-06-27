@@ -4,7 +4,7 @@ import re
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.recommend import PersonalizedRequest, RecommendationResult
-from app.services.recommend import collaborative, hot_recommender, llm_recommender
+from app.services.recommend import collaborative, hot_recommender, llm_recommender, user_profile
 
 POPULAR_CATEGORIES = ["3C数码", "服饰", "美妆", "食品", "家居"]
 SEMANTIC_CATEGORY_WORDS = [
@@ -72,7 +72,6 @@ def _has_semantic_need(text: str) -> bool:
     return any(
         word in text
         for word in [
-            "推荐",
             "送",
             "礼物",
             "预算",
@@ -88,11 +87,40 @@ def _has_semantic_need(text: str) -> bool:
     )
 
 
-async def _diverse_hot_products(db: AsyncSession | None, limit: int):
+def _semantic_slots(req: PersonalizedRequest) -> dict:
+    slots = dict(req.slots or {})
+    for key, value in {
+        "category": req.category,
+        "price_min": req.price_min,
+        "price_max": req.price_max,
+    }.items():
+        if value is not None and slots.get(key) in {None, ""}:
+            slots[key] = value
+    return slots
+
+
+def _filter_by_request_price(products: list, req: PersonalizedRequest) -> list:
+    filtered = products
+    if req.price_min is not None:
+        filtered = [product for product in filtered if product.price >= req.price_min]
+    if req.price_max is not None:
+        filtered = [product for product in filtered if product.price <= req.price_max]
+    return filtered
+
+
+async def _diverse_hot_products(
+    db: AsyncSession | None,
+    limit: int,
+    preferred_categories: list[str] | None = None,
+):
     """宽泛热门推荐按类目各取候选，避免永远返回全局销量前几名。"""
     products = []
     seen_ids = set()
-    for category in POPULAR_CATEGORIES:
+    categories = []
+    for category in [*(preferred_categories or []), *POPULAR_CATEGORIES]:
+        if category not in categories:
+            categories.append(category)
+    for category in categories:
         for product in await hot_recommender.top_n(db=db, category=category, limit=1):
             if product.product_id in seen_ids:
                 continue
@@ -119,6 +147,7 @@ async def recommend(
 ) -> RecommendationResult:
     """根据上下文选择推荐策略并返回统一推荐结果。"""
     text = _history_text(req)
+    profile = await user_profile.get_user_profile(db, req.user_id) if db is not None and req.user_id else {}
 
     if _asks_for_related(text):
         product_id = _extract_product_id(text)
@@ -142,8 +171,14 @@ async def recommend(
             products = await hot_recommender.top_n(db=db, category=req.category, limit=req.limit)
             route_reason = "指定类目热门推荐"
         else:
-            products = await _diverse_hot_products(db=db, limit=req.limit)
-            route_reason = "跨类目热门推荐"
+            preferred_categories = profile.get("preferred_categories") if isinstance(profile, dict) else []
+            products = await _diverse_hot_products(
+                db=db,
+                limit=req.limit,
+                preferred_categories=preferred_categories,
+            )
+            route_reason = "用户画像偏好类目热门推荐" if preferred_categories else "跨类目热门推荐"
+        products = _filter_by_request_price(products, req)
         return RecommendationResult(
             strategy="popular",
             reason="当前需求较宽泛，先为你推荐近期热门商品。",
@@ -160,22 +195,26 @@ async def recommend(
         req.conversation_history,
         limit=req.limit,
         db=db,
-        slots=req.slots,
+        slots=_semantic_slots(req),
+        profile=profile,
+        config=req.strategy_config,
     )
-    if semantic_result.products:
+    if semantic_result.products or semantic_result.alternatives:
         return semantic_result
 
-    fallback_category = semantic_result.need_tags.category_intent or req.category or ""
-    products = await hot_recommender.top_n(db=db, category=fallback_category, limit=req.limit)
     return RecommendationResult(
-        strategy="popular",
-        reason="语义推荐暂未召回结果，已为你切换到热门推荐。",
+        strategy="semantic",
+        reason="暂时没有找到完全匹配当前需求的商品，您可以换个品类、场景或预算再试。",
         need_tags=semantic_result.need_tags,
-        products=products,
+        products=[],
         debug_info={
-            "fallback": True,
-            "retrieval_count": len(products),
-            "filtered_count": len(products),
-            "route_reason": "语义推荐为空，回退热门推荐",
+            "fallback": False,
+            "retrieval_count": 0,
+            "filtered_count": 0,
+            "route_reason": (
+                "语义推荐为空，配置禁止热门回退"
+                if req.strategy_config.fallback_strategy == "none"
+                else "语义推荐为空，明确需求不回退热门"
+            ),
         },
     )

@@ -5,6 +5,7 @@ from app.schemas.recommend import (
     RecommendedProduct,
     RecommendationDebugInfo,
     RecommendationResult,
+    RecommendationStrategyConfig,
 )
 
 
@@ -20,6 +21,18 @@ def test_personalized_request_defaults():
     assert req.category is None
     assert req.price_min is None
     assert req.price_max is None
+
+
+def test_recommendation_strategy_config_defaults():
+    config = RecommendationStrategyConfig()
+
+    assert config.scene == "chat"
+    assert config.semantic_weight == 0.6
+    assert config.popular_weight == 0.2
+    assert config.collaborative_weight == 0.2
+    assert config.enable_budget_filter is True
+    assert config.enable_stock_filter is True
+    assert config.fallback_strategy == "popular"
 
 
 def test_recommendation_result_serializes_contract_fields():
@@ -38,6 +51,17 @@ def test_recommendation_result_serializes_contract_fields():
                 image_url="https://example.com/101.png",
                 score=0.92,
                 reason="预算合适，风格精致。",
+                stock=12,
+            )
+        ],
+        alternatives=[
+            RecommendedProduct(
+                product_id=202,
+                name="无线蓝牙耳机",
+                category="3C数码",
+                price=199,
+                description="可作为相近数码替代方向",
+                reason="同属数码类目，可作为替代参考。",
             )
         ],
         debug_info=RecommendationDebugInfo(
@@ -50,7 +74,10 @@ def test_recommendation_result_serializes_contract_fields():
 
     payload = result.model_dump()
 
+    assert payload["request_id"].startswith("rec_")
     assert payload["strategy"] == "semantic"
     assert payload["need_tags"]["gift_for"] == "女朋友"
     assert payload["products"][0]["product_id"] == 101
+    assert payload["alternatives"][0]["product_id"] == 202
+    assert payload["products"][0]["stock"] == 12
     assert payload["debug_info"]["fallback"] is False

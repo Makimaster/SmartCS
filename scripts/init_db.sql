@@ -68,7 +68,25 @@ CREATE TABLE IF NOT EXISTS tickets (
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS recommend_events (
+    id          SERIAL PRIMARY KEY,
+    event_type  VARCHAR(20) NOT NULL,
+    request_id  VARCHAR(80) NOT NULL,
+    session_id  VARCHAR(80),
+    user_id     VARCHAR(80),
+    product_id  INT NOT NULL,
+    strategy    VARCHAR(30) NOT NULL,
+    position    INT NOT NULL,
+    created_at  TIMESTAMPTZ DEFAULT now(),
+    updated_at  TIMESTAMPTZ DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
+CREATE INDEX IF NOT EXISTS idx_recommend_events_request ON recommend_events(request_id);
+CREATE INDEX IF NOT EXISTS idx_recommend_events_user ON recommend_events(user_id);
+CREATE INDEX IF NOT EXISTS idx_recommend_events_type ON recommend_events(event_type);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_recommend_events_identity
+ON recommend_events(event_type, request_id, product_id, COALESCE(session_id, ''), COALESCE(user_id, ''));

@@ -55,6 +55,27 @@ async def test_hot_recommender_does_not_fall_back_to_mock_when_db_empty():
 
 
 @pytest.mark.asyncio
+async def test_collaborative_does_not_fall_back_to_mock_without_db():
+    products = await collaborative.related(db=None, product_id=101, limit=3)
+
+    assert products == []
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_fall_back_to_mock_without_db():
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "送女朋友礼物，预算200左右，精致一点"}],
+        limit=3,
+        db=None,
+    )
+
+    assert result.strategy == "semantic"
+    assert result.products == []
+    assert result.need_tags.gift_for == "女朋友"
+    assert result.debug_info.route_reason == "用户需求可结构化，但缺少真实商品源"
+
+
+@pytest.mark.asyncio
 async def test_hot_recommender_uses_real_products_when_db_available():
     db = FakeSession(
         [
@@ -111,7 +132,12 @@ async def test_semantic_recommender_uses_product_vector_search_when_available(mo
 
 
 @pytest.mark.asyncio
-async def test_semantic_recommender_works_without_internal_llm_need_extraction():
+async def test_semantic_recommender_works_without_internal_llm_need_extraction(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return []
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
     result = await llm_recommender.recommend(
         [{"role": "user", "content": "帮我再重新推荐一个充电器"}],
         limit=2,
@@ -216,3 +242,422 @@ async def test_semantic_recommender_filters_vector_results_by_budget(monkeypatch
     )
 
     assert [product.product_id for product in result.products] == [901]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_merge_hot_candidates_when_vector_results_are_insufficient(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=950,
+                name="向量办公室坚果",
+                category="食品",
+                price=99,
+                description="适合办公室分享",
+                tags=["办公室", "零食"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室零食"}],
+        limit=2,
+        db=FakeSession(
+            [
+                _product(950, "向量办公室坚果", "食品", sales_count=100),
+                _product(951, "热门办公室饼干", "食品", sales_count=90),
+            ]
+        ),
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [950]
+    assert result.debug_info.route_reason == "Milvus 商品向量语义召回"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_hot_merge_by_explicit_product_name(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=960,
+                name="智能手机",
+                category="3C数码",
+                price=999,
+                description="日常使用手机",
+                tags=["手机"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐手机"}],
+        limit=2,
+        db=FakeSession(
+            [
+                _product(961, "无线蓝牙耳机", "3C数码", sales_count=100),
+                _product(962, "备用手机", "3C数码", sales_count=90),
+            ]
+        ),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [960]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_hot_merge_by_explicit_category(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=970,
+                name="办公室坚果",
+                category="食品",
+                price=99,
+                description="适合办公室分享",
+                tags=["办公室", "零食"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室零食"}],
+        limit=2,
+        db=FakeSession(
+            [
+                _product(971, "无线蓝牙耳机", "3C数码", sales_count=100),
+                _product(972, "办公室饼干", "食品", sales_count=90),
+            ]
+        ),
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [970]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_filters_vector_results_by_product_name(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1001,
+                name="蓝牙耳机",
+                category="3C数码",
+                price=299,
+                description="适合通勤",
+            ),
+            RecommendedProduct(
+                product_id=1002,
+                name="智能手机",
+                category="3C数码",
+                price=999,
+                description="适合日常使用",
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "给我推荐几款手机"}],
+        limit=5,
+        db=object(),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1002]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_returns_empty_when_explicit_product_name_has_no_match(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1003,
+                name="蓝牙耳机",
+                category="3C数码",
+                price=299,
+                description="适合通勤",
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "给我推荐几款手机"}],
+        limit=5,
+        db=object(),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert result.products == []
+    assert [product.product_id for product in result.alternatives] == [1003]
+    assert result.debug_info.route_reason == "显式商品对象未命中，拒绝返回不相关商品"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_treat_accessories_as_explicit_product_match(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1013,
+                name="透明手机壳",
+                category="3C数码",
+                price=39,
+                description="防摔保护壳",
+                tags=["配件"],
+            ),
+            RecommendedProduct(
+                product_id=1014,
+                name="折叠手机支架",
+                category="3C数码",
+                price=29,
+                description="桌面支架",
+                tags=["配件"],
+            ),
+            RecommendedProduct(
+                product_id=1015,
+                name="蓝牙耳机",
+                category="3C数码",
+                price=199,
+                description="通勤听歌",
+                tags=["耳机"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "给我推荐几款手机"}],
+        limit=5,
+        db=object(),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert result.products == []
+    assert [product.product_id for product in result.alternatives] == [1013, 1014, 1015]
+    assert result.debug_info.route_reason == "显式商品对象未命中，拒绝返回不相关商品"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_filters_hot_fallback_by_explicit_product_name(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return []
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "给我推荐几款手机"}],
+        limit=5,
+        db=FakeSession([_product(1004, "蓝牙耳机", "3C数码", sales_count=200)]),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert result.products == []
+    assert result.debug_info.route_reason == "显式商品对象未命中，拒绝返回不相关商品"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_uses_keyword_db_recall_when_vector_is_empty(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return []
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐手机"}],
+        limit=2,
+        db=FakeSession(
+            [
+                _product(1020, "无线蓝牙耳机", "3C数码", sales_count=999),
+                _product(1021, "智能手机", "3C数码", sales_count=10),
+            ]
+        ),
+        slots={
+            "category": "3C数码",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1021]
+    assert result.debug_info.route_reason == "真实商品表关键词召回"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_does_not_call_hot_recommender_as_fallback(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return []
+
+    async def fail_hot_top_n(db=None, category="", limit=5):
+        raise AssertionError("语义推荐不应调用热门推荐兜底")
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+    monkeypatch.setattr("app.services.recommend.hot_recommender.top_n", fail_hot_top_n)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐手机"}],
+        limit=2,
+        db=FakeSession([_product(1031, "智能手机", "3C数码", sales_count=10)]),
+        slots={"category": "3C数码"},
+    )
+
+    assert [product.product_id for product in result.products] == [1031]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_filters_vector_results_by_explicit_category(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1005,
+                name="无线蓝牙耳机",
+                category="3C数码",
+                price=199,
+                description="适合通勤",
+            ),
+            RecommendedProduct(
+                product_id=1006,
+                name="办公室坚果",
+                category="食品零食",
+                price=99,
+                description="适合办公室分享",
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室吃的"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1006]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_returns_empty_when_explicit_category_has_no_match(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1007,
+                name="无线蓝牙耳机",
+                category="3C数码",
+                price=199,
+                description="适合通勤",
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室吃的"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert result.products == []
+    assert [product.product_id for product in result.alternatives] == [1007]
+    assert result.debug_info.route_reason == "显式品类未命中，拒绝返回跨品类商品"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_reranks_vector_results_by_need_match(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1101,
+                name="高分但不匹配商品",
+                category="3C数码",
+                price=188,
+                description="普通商品",
+                tags=[],
+                score=20,
+            ),
+            RecommendedProduct(
+                product_id=1102,
+                name="办公室健康零食",
+                category="食品零食",
+                price=128,
+                description="适合办公室分享的健康零食",
+                tags=["办公室", "健康", "零食"],
+                score=1,
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室吃的健康零食，预算200以内"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "食品",
+            "price_max": 200,
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1102]
+    assert result.products[0].score > 0
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_uses_profile_as_weak_ranking_signal(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1201,
+                name="通勤耳机",
+                category="3C数码",
+                price=199,
+                description="适合通勤",
+                tags=["通勤"],
+                score=1,
+            ),
+            RecommendedProduct(
+                product_id=1202,
+                name="通勤坚果",
+                category="食品",
+                price=99,
+                description="适合通勤路上携带",
+                tags=["通勤"],
+                score=1,
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐一些通勤用的东西"}],
+        limit=5,
+        db=object(),
+        profile={"preferred_categories": ["食品"]},
+    )
+
+    assert [product.product_id for product in result.products] == [1202, 1201]
