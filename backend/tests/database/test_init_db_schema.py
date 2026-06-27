@@ -32,7 +32,9 @@ def test_init_db_creates_recommend_events_table():
     assert "request_id" in sql
     assert "event_type" in sql
     assert "idx_recommend_events_request" in sql
-    assert "uq_recommend_events_identity" in sql
+    assert "uq_recommend_exposure_identity" in sql
+    assert "uq_recommend_action_identity" in sql
+    assert "position" in sql
 
 
 def test_seed_data_completion_message_is_windows_console_safe():

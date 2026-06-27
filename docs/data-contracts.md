@@ -264,6 +264,8 @@ GET query：`session_id=string&message=string&user_id=string?`
 
 `event_type` 可选：`exposure` / `click` / `add_to_cart` / `purchase`。
 
+去重口径：`exposure` 按 `request_id + product_id + position + session_id/user_id` 记录卡位曝光；`click` / `add_to_cart` / `purchase` 按 `request_id + product_id + session_id/user_id` 幂等，避免重复点击刷高统计。
+
 响应 `data`：
 
 ```json

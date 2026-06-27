@@ -3,11 +3,12 @@ from app.services.recommend import event_service
 
 
 class FakeDB:
-    def __init__(self, existing=None):
+    def __init__(self, existing=None, position_matches=True):
         self.added = []
         self.committed = False
         self.refreshed = []
         self.existing = existing
+        self.position_matches = position_matches
         self.statements = []
 
     def add(self, item):
@@ -15,6 +16,8 @@ class FakeDB:
 
     async def execute(self, statement):
         self.statements.append(statement)
+        if "recommend_events.position =" in str(statement) and not self.position_matches:
+            return FakeExistingResult(None)
         return FakeExistingResult(self.existing)
 
     async def commit(self):
@@ -77,6 +80,43 @@ async def test_record_event_is_idempotent_for_duplicate_event():
     assert db.added == []
     assert db.committed is False
     assert db.statements
+
+
+async def test_record_event_keeps_exposures_for_different_positions():
+    existing = type("ExistingEvent", (), {"id": 456, "position": 1})()
+    db = FakeDB(existing=existing, position_matches=False)
+    req = RecommendEventRequest(
+        event_type="exposure",
+        request_id="rec_test_001",
+        session_id="s_test_001",
+        user_id="u_test_001",
+        product_id=101,
+        strategy="semantic",
+        position=2,
+    )
+
+    await event_service.record_event(db, req)
+
+    assert len(db.added) == 1
+
+
+async def test_record_event_keeps_clicks_idempotent_across_positions():
+    existing = type("ExistingEvent", (), {"id": 456, "position": 1})()
+    db = FakeDB(existing=existing, position_matches=False)
+    req = RecommendEventRequest(
+        event_type="click",
+        request_id="rec_test_001",
+        session_id="s_test_001",
+        user_id="u_test_001",
+        product_id=101,
+        strategy="semantic",
+        position=2,
+    )
+
+    result = await event_service.record_event(db, req)
+
+    assert result.event_id == "reve_456"
+    assert db.added == []
 
 
 async def test_record_event_accepts_without_db():
