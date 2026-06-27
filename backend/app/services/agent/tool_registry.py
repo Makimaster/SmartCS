@@ -7,9 +7,8 @@ handler 统一签名 (arguments: dict, context: dict) -> Awaitable[dict]：
 """
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+import re
 
-from app.services.dialog import intent_router
-from app.services.dialog.intents import Intent
 
 
 @dataclass
@@ -122,14 +121,11 @@ async def _recommend_products(args: dict, ctx: dict) -> dict:
         if role in {"user", "assistant", "system"} and content:
             history.append(ChatMessage(role=role, content=content))
     history.append(ChatMessage(role="user", content=query))
-    try:
-        slots = await intent_router.fill_slots(
-            query,
-            Intent.PRODUCT_RECOMMEND,
-            history=[message.model_dump() for message in history[:-1]],
-        )
-    except Exception:
-        slots = {}
+    slots = _merge_recommend_slots(
+        ctx.get("slots") if isinstance(ctx.get("slots"), dict) else {},
+        _extract_recommend_slots(query),
+        args.get("slots") if isinstance(args.get("slots"), dict) else {},
+    )
     req = PersonalizedRequest(
         conversation_history=history,
         current_query=query,
@@ -142,6 +138,95 @@ async def _recommend_products(args: dict, ctx: dict) -> dict:
     )
     result = await strategies.recommend(req, ctx.get("db"))
     return result.model_dump()
+
+
+def _merge_recommend_slots(*slot_sources: dict) -> dict:
+    keys = {"product_name", "category", "price_min", "price_max"}
+    merged = {key: None for key in keys}
+    for source in slot_sources:
+        previous_category = merged.get("category")
+        source_category = source.get("category")
+        source_product_name = source.get("product_name")
+        for key in keys:
+            value = source.get(key)
+            if value is not None and value != "":
+                merged[key] = value
+        if (
+            source_category
+            and source_category != previous_category
+            and (source_product_name is None or source_product_name == "")
+        ):
+            merged["product_name"] = None
+    return merged
+
+
+def _extract_recommend_slots(query: str) -> dict:
+    """推荐工具内的快速槽位抽取，避免再跑一次 LLM 导致工具超时。"""
+    slots: dict = {
+        "product_name": None,
+        "category": None,
+        "price_min": None,
+        "price_max": None,
+    }
+
+    generic_category_words = {
+        "吃的",
+        "食品",
+        "数码",
+        "美妆",
+        "化妆",
+        "服饰",
+        "家居",
+        "母婴",
+        "运动",
+        "户外",
+        "奢侈品",
+    }
+    category_keywords = [
+        ("3C数码", ["手机壳", "耳机", "键盘", "手机", "电脑", "充电器", "数码"]),
+        ("食品", ["零食", "吃的", "饼干", "夜宵", "食品", "饮料", "牛奶", "坚果"]),
+        ("美妆", ["护肤", "口红", "洁面", "美妆", "化妆", "面膜"]),
+        ("服饰", ["衣服", "裤子", "裙子", "鞋", "帽子", "服饰"]),
+        ("家居", ["家居", "桌子", "椅子", "床", "收纳", "窗帘"]),
+        ("母婴", ["母婴", "奶粉", "纸尿裤", "婴儿", "宝宝"]),
+        ("运动户外", ["运动", "户外", "露营", "跑步", "冲锋衣", "帐篷"]),
+        ("奢侈品", ["奢侈品", "包包", "手表", "珠宝", "香水"]),
+    ]
+    for category, keywords in category_keywords:
+        matched = [word for word in keywords if word in query]
+        if matched:
+            best_match = max(matched, key=len)
+            slots["category"] = category
+            if best_match not in generic_category_words:
+                slots["product_name"] = best_match
+            break
+
+    range_match = re.search(r"(\d+(?:\.\d+)?)\s*[-到至~]\s*(\d+(?:\.\d+)?)", query)
+    if range_match:
+        low = float(range_match.group(1))
+        high = float(range_match.group(2))
+        slots["price_min"] = min(low, high)
+        slots["price_max"] = max(low, high)
+    else:
+        number_match = re.search(
+            r"(预算|价位|价格)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|预算)?\s*(左右|以内|以下|以上)?",
+            query,
+        )
+        if number_match:
+            value = float(number_match.group(2))
+            qualifier = number_match.group(3) or ""
+            if qualifier in {"以内", "以下"}:
+                slots["price_max"] = value
+            elif qualifier == "以上":
+                slots["price_min"] = value
+            elif qualifier == "左右":
+                spread = max(50, value * 0.25)
+                slots["price_min"] = max(0, value - spread)
+                slots["price_max"] = value + spread
+            else:
+                slots["price_max"] = value
+
+    return slots
 
 
 async def _escalate_to_human(args: dict, ctx: dict) -> dict:
