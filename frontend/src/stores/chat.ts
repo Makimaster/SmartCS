@@ -7,12 +7,17 @@ export interface Product {
   price: number
   image: string
   tags: string[]
+  requestId?: string
+  strategy?: 'semantic' | 'popular' | 'collaborative'
+  position?: number
+  isAlternative?: boolean
 }
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   products?: Product[]
+  alternatives?: Product[]
   time?: string
 }
 
@@ -63,17 +68,27 @@ export const useChatStore = defineStore('chat', () => {
     toolStatus.value = ''
   }
 
+  function mapProducts(products: Product[]) {
+    return products.map((p: any) => ({
+      id: p.id || p.product_id,
+      name: p.name,
+      price: p.price,
+      image: p.image || p.image_url || '',
+      tags: p.tags || [],
+    }))
+  }
+
   function addProducts(products: Product[]) {
     const last = messages.value[messages.value.length - 1]
     if (last && last.role === 'assistant') {
-      const mapped = products.map((p: any) => ({
-        id: p.id || p.product_id,
-        name: p.name,
-        price: p.price,
-        image: p.image || p.image_url || '',
-        tags: p.tags || [],
-      }))
-      last.products = (last.products || []).concat(mapped)
+      last.products = (last.products || []).concat(mapProducts(products))
+    }
+  }
+
+  function addAlternatives(products: Product[]) {
+    const last = messages.value[messages.value.length - 1]
+    if (last && last.role === 'assistant') {
+      last.alternatives = (last.alternatives || []).concat(mapProducts(products))
     }
   }
 
@@ -81,6 +96,6 @@ export const useChatStore = defineStore('chat', () => {
     sessionId, messages, streaming, toolStatus,
     userPhone, isLoggedIn,
     setPhone, logout,
-    pushMessage, appendToLast, setToolStatus, clearToolStatus, addProducts,
+    pushMessage, appendToLast, setToolStatus, clearToolStatus, addProducts, addAlternatives,
   }
 })

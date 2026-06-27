@@ -47,6 +47,7 @@
             :role="m.role"
             :content="m.content"
             :products="m.products"
+            :alternatives="m.alternatives"
           />
           <div v-if="store.toolStatus" class="tool-status">
             <el-icon class="is-loading"><Loading /></el-icon>
@@ -245,10 +246,27 @@ function send() {
     onRecommend: (data) => {
       store.clearToolStatus()
       const prods = Array.isArray(data) ? data : (data as any)?.products
+      const alternatives = Array.isArray(data) ? [] : (data as any)?.alternatives
+      const requestId = Array.isArray(data) ? '' : String((data as any)?.request_id || '')
+      const strategy = Array.isArray(data) ? 'semantic' : ((data as any)?.strategy || 'semantic')
+      const mapProduct = (p: any, index: number, isAlternative = false) => ({
+        id: String(p.id || p.product_id),
+        name: p.name,
+        price: p.price,
+        image: p.image || p.image_url || '',
+        tags: p.tags || [],
+        requestId,
+        strategy,
+        position: index + 1,
+        isAlternative,
+      })
+      const arr = messageMap.value[activeSessionId.value]
+      const last = arr?.[arr.length - 1]
       if (Array.isArray(prods)) {
-        const arr = messageMap.value[activeSessionId.value]
-        const last = arr?.[arr.length - 1]
-        if (last?.role === 'assistant') last.products = prods.map((p: any) => ({ id: p.id || p.product_id, name: p.name, price: p.price, image: p.image || p.image_url || '', tags: p.tags || [] }))
+        if (last?.role === 'assistant') last.products = prods.map((p, index) => mapProduct(p, index))
+      }
+      if (Array.isArray(alternatives)) {
+        if (last?.role === 'assistant') last.alternatives = alternatives.map((p, index) => mapProduct(p, index, true))
       }
     },
     onDone: () => { store.clearToolStatus(); store.streaming = false; saveState() },
