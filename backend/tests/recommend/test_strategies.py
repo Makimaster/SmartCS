@@ -325,5 +325,6 @@ async def test_strategy_routes_related_query_to_collaborative():
 
     result = await recommend(req=req, db=None)
 
-    assert result.strategy == "popular"
+    assert result.strategy == "collaborative"
     assert result.products == []
+    assert result.debug_info.route_reason == "识别到类似款或搭配款需求，但暂无关联商品"
