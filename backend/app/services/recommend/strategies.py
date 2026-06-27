@@ -5,45 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.recommend import PersonalizedRequest, RecommendationResult
 from app.services.recommend import collaborative, hot_recommender, llm_recommender, user_profile
-
-POPULAR_CATEGORIES = ["3C数码", "服饰", "美妆", "食品", "家居"]
-SEMANTIC_CATEGORY_WORDS = [
-    "礼品",
-    "礼物",
-    "手机壳",
-    "耳机",
-    "键盘",
-    "数码",
-    "手机",
-    "电脑",
-    "充电",
-    "零食",
-    "饼干",
-    "夜宵",
-    "食品",
-    "吃的",
-    "饮料",
-    "牛奶",
-    "坚果",
-    "护肤",
-    "口红",
-    "洁面",
-    "美妆",
-    "化妆",
-    "面膜",
-    "衣服",
-    "裤子",
-    "裙子",
-    "鞋",
-    "帽子",
-    "服饰",
-    "家居",
-    "桌子",
-    "椅子",
-    "床",
-    "收纳",
-    "窗帘",
-]
+from app.services.recommend.taxonomy import POPULAR_CATEGORIES, SEMANTIC_CATEGORY_WORDS
 
 
 def _history_text(req: PersonalizedRequest) -> str:
