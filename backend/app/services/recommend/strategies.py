@@ -15,6 +15,25 @@ def _history_text(req: PersonalizedRequest) -> str:
     return "\n".join(parts)
 
 
+def _route_text(req: PersonalizedRequest) -> str:
+    if req.current_query:
+        return req.current_query
+    if not req.conversation_history:
+        return ""
+    return req.conversation_history[-1].content
+
+
+def _semantic_history(req: PersonalizedRequest):
+    if not req.current_query:
+        return req.conversation_history
+    return [
+        *req.conversation_history,
+        type(req.conversation_history[-1])(role="user", content=req.current_query)
+        if req.conversation_history
+        else {"role": "user", "content": req.current_query},
+    ]
+
+
 def _extract_product_id(text: str) -> int | None:
     match = re.search(r"(?:商品|product_id|id)?\s*#?(\d{3,})", text, re.IGNORECASE)
     if not match:
@@ -119,10 +138,11 @@ async def recommend(
 ) -> RecommendationResult:
     """根据上下文选择推荐策略并返回统一推荐结果。"""
     text = _history_text(req)
+    route_text = _route_text(req)
     profile = await user_profile.get_user_profile(db, req.user_id) if db is not None and req.user_id else {}
 
-    if _asks_for_related(text):
-        product_id = _extract_product_id(text) or _recent_product_id(req)
+    if _asks_for_related(route_text):
+        product_id = _extract_product_id(route_text) or _extract_product_id(text) or _recent_product_id(req)
         if product_id is not None:
             products = await collaborative.related(db=db, product_id=product_id, limit=req.limit)
             if products:
@@ -149,7 +169,7 @@ async def recommend(
             },
         )
 
-    if _asks_for_hot(text) or not _has_semantic_need(text):
+    if _asks_for_hot(route_text) or not _has_semantic_need(route_text):
         if req.category:
             products = await hot_recommender.top_n(db=db, category=req.category, limit=req.limit)
             route_reason = "指定类目热门推荐"
@@ -175,7 +195,7 @@ async def recommend(
         )
 
     semantic_result = await llm_recommender.recommend(
-        req.conversation_history,
+        _semantic_history(req),
         limit=req.limit,
         db=db,
         slots=_semantic_slots(req),

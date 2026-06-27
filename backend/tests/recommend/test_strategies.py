@@ -197,6 +197,32 @@ async def test_strategy_merges_top_level_filters_into_semantic_slots(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_strategy_passes_current_query_to_semantic_recommender(monkeypatch):
+    captured = {}
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["contents"] = [message.content for message in conversation_history]
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="刚才先看看热门")],
+        current_query="现在推荐几款通勤耳机",
+        limit=5,
+    )
+
+    await recommend(req=req, db=object())
+
+    assert captured["contents"][-1] == "现在推荐几款通勤耳机"
+
+
+@pytest.mark.asyncio
 async def test_strategy_preserves_semantic_alternatives_without_popular_fallback(monkeypatch):
     from app.schemas.recommend import RecommendedProduct, RecommendationResult
 
