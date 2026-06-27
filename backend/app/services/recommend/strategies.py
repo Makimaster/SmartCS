@@ -106,6 +106,7 @@ def _continues_semantic_need(text: str, req: PersonalizedRequest) -> bool:
 
 def _semantic_slots(req: PersonalizedRequest) -> dict:
     slots = dict(req.slots or {})
+    stale_product_name = str(slots.get("product_name") or "")
     for key, value in {
         "category": req.category,
         "price_min": req.price_min,
@@ -127,8 +128,11 @@ def _semantic_slots(req: PersonalizedRequest) -> dict:
             if budget_max is not None:
                 slots["price_max"] = budget_max
     if query and any(word in query for word in ["不要", "不想要", "别", "换成", "改成"]):
-        product_name = str(slots.get("product_name") or "")
-        if product_name and product_name in query:
+        if (
+            stale_product_name
+            and stale_product_name in query
+            and current_product_name in {"", stale_product_name}
+        ):
             slots.pop("product_name", None)
         category_text = query
         for marker in ["换成", "改成"]:
