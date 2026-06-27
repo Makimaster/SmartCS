@@ -328,3 +328,38 @@ async def test_strategy_routes_related_query_to_collaborative():
     assert result.strategy == "collaborative"
     assert result.products == []
     assert result.debug_info.route_reason == "识别到类似款或搭配款需求，但暂无关联商品"
+
+
+@pytest.mark.asyncio
+async def test_strategy_uses_recent_product_context_for_related_query(monkeypatch):
+    from app.schemas.recommend import RecommendedProduct
+
+    called = {}
+
+    async def fake_related(db=None, product_id=0, limit=5):
+        called["product_id"] = product_id
+        return [
+            RecommendedProduct(
+                product_id=202,
+                name="搭配商品",
+                category="3C数码",
+                price=99,
+                description="适合搭配当前商品",
+            )
+        ]
+
+    monkeypatch.setattr("app.services.recommend.strategies.collaborative.related", fake_related)
+    req = PersonalizedRequest(
+        conversation_history=[
+            ChatMessage(role="assistant", content="为你推荐了这款通勤耳机"),
+            ChatMessage(role="user", content="这个有没有类似款"),
+        ],
+        slots={"recent_product_ids": [101]},
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert called["product_id"] == 101
+    assert result.strategy == "collaborative"
+    assert [product.product_id for product in result.products] == [202]

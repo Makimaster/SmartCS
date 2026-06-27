@@ -22,6 +22,16 @@ def _extract_product_id(text: str) -> int | None:
     return int(match.group(1))
 
 
+def _recent_product_id(req: PersonalizedRequest) -> int | None:
+    product_ids = req.slots.get("recent_product_ids") if isinstance(req.slots, dict) else None
+    if not product_ids:
+        return None
+    try:
+        return int(product_ids[0])
+    except (TypeError, ValueError):
+        return None
+
+
 def _asks_for_related(text: str) -> bool:
     return any(word in text for word in ["类似", "相关", "搭配", "同款", "买了这个", "这个"])
 
@@ -112,7 +122,7 @@ async def recommend(
     profile = await user_profile.get_user_profile(db, req.user_id) if db is not None and req.user_id else {}
 
     if _asks_for_related(text):
-        product_id = _extract_product_id(text)
+        product_id = _extract_product_id(text) or _recent_product_id(req)
         if product_id is not None:
             products = await collaborative.related(db=db, product_id=product_id, limit=req.limit)
             if products:
