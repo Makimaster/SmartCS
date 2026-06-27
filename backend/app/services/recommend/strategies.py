@@ -78,6 +78,18 @@ def _has_semantic_need(text: str) -> bool:
     )
 
 
+def _continues_semantic_need(text: str, req: PersonalizedRequest) -> bool:
+    if not any(word in text for word in ["再", "换", "继续", "还有", "别的", "其他"]):
+        return False
+    slots = req.slots if isinstance(req.slots, dict) else {}
+    def has_value(value):
+        return value is not None and value != "" and value != []
+    return any(
+        has_value(slots.get(key))
+        for key in ["category", "product_name", "price_min", "price_max"]
+    ) or req.category is not None or req.price_min is not None or req.price_max is not None
+
+
 def _semantic_slots(req: PersonalizedRequest) -> dict:
     slots = dict(req.slots or {})
     for key, value in {
@@ -169,7 +181,10 @@ async def recommend(
             },
         )
 
-    if _asks_for_hot(route_text) or not _has_semantic_need(route_text):
+    if _asks_for_hot(route_text) or (
+        not _has_semantic_need(route_text)
+        and not _continues_semantic_need(route_text, req)
+    ):
         if req.category:
             products = await hot_recommender.top_n(db=db, category=req.category, limit=req.limit)
             route_reason = "指定类目热门推荐"
