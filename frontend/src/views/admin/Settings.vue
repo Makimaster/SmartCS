@@ -84,7 +84,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index.mjs'
 import { settingsApi, type SystemSettings } from '@/api/settings'
 
 const form = ref<SystemSettings>({
