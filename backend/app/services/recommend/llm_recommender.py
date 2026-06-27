@@ -11,6 +11,10 @@ from app.schemas.recommend import (
     RecommendedProduct,
     RecommendationStrategyConfig,
 )
+from app.services.recommend.product_matcher import (
+    explicit_product_name,
+    filter_by_product_name,
+)
 
 
 DB_CATEGORY_ALIASES = {
@@ -51,24 +55,6 @@ PRODUCT_KEYWORDS = [
     "奶粉",
     "纸尿裤",
 ]
-EXPLICIT_PRODUCT_KEYWORDS = [
-    "智能手机",
-    "手机",
-    "蓝牙耳机",
-    "耳机",
-    "充电器",
-    "手机壳",
-    "笔记本电脑",
-    "电脑",
-    "键盘",
-    "口红",
-    "面膜",
-    "香水",
-    "奶粉",
-    "纸尿裤",
-]
-
-
 def categories_mismatch(intent: str | None, products: list[RecommendedProduct]) -> bool:
     """判断产品列表中是否有匹配 intent 类目的商品。"""
     if not intent or not products:
@@ -267,22 +253,6 @@ def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
     )
 
 
-def _product_name_from_slots(slots: dict | None) -> str:
-    if not slots:
-        return ""
-    return str(slots.get("product_name") or "").strip()
-
-
-def _explicit_product_name(slots: dict | None, text: str) -> str:
-    product_name = _product_name_from_slots(slots)
-    if product_name:
-        return product_name
-    matches = [word for word in EXPLICIT_PRODUCT_KEYWORDS if word in text]
-    if not matches:
-        return ""
-    return max(matches, key=len)
-
-
 def _db_product_to_recommended(product: Product, score: float, reason: str) -> RecommendedProduct:
     return RecommendedProduct(
         product_id=product.id,
@@ -381,37 +351,6 @@ def _build_search_query(text: str, needs: NeedTags) -> str:
     return " ".join(part for part in parts if part).strip()
 
 
-def _filter_by_product_name(
-    products: list[RecommendedProduct],
-    product_name: str,
-) -> list[RecommendedProduct]:
-    if not product_name:
-        return products
-
-    name_matches = [
-        product for product in products
-        if product_name in product.name
-    ]
-    if name_matches:
-        strict_matches = [
-            product for product in name_matches
-            if _is_strong_product_object_match(product, product_name)
-        ]
-        return strict_matches
-
-    text_matches = [
-        product for product in products
-        if product_name in product.description
-    ]
-    return text_matches
-
-
-def _is_strong_product_object_match(product: RecommendedProduct, product_name: str) -> bool:
-    if product.name == product_name or product.name.endswith(product_name):
-        return True
-    return product_name in product.tags
-
-
 def _filter_by_category(
     products: list[RecommendedProduct],
     category: str | None,
@@ -488,7 +427,7 @@ async def recommend(
     config = config or RecommendationStrategyConfig()
     text = _conversation_text(conversation_history)
     needs = _needs_from_slots(slots, text)
-    product_name = _explicit_product_name(slots, text)
+    product_name = explicit_product_name(slots, text)
     if db is not None:
         query = _build_search_query(text, needs)
         try:
@@ -500,7 +439,7 @@ async def recommend(
         except Exception:
             vector_products = []
         if vector_products:
-            filtered_products = _filter_by_product_name(vector_products, product_name)
+            filtered_products = filter_by_product_name(vector_products, product_name)
             if product_name and not filtered_products:
                 return _empty_explicit_product_result(
                     needs,
@@ -553,9 +492,9 @@ async def recommend(
             text=text,
             limit=limit * 2,
         )
-        route_reason = "真实商品表关键词召回"
+        route_reason = "真实商品表关键词/类目召回"
         if db_products:
-            products = _filter_by_product_name(db_products, product_name)
+            products = filter_by_product_name(db_products, product_name)
             if product_name and not products:
                 return _empty_explicit_product_result(
                     needs,
