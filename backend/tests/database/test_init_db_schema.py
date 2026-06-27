@@ -2,8 +2,11 @@ from pathlib import Path
 import importlib.util
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
 def test_init_db_migrates_existing_shipments_tracks_column():
-    sql = Path(__file__).resolve().parents[2].joinpath("scripts", "init_db.sql").read_text(
+    sql = PROJECT_ROOT.joinpath("scripts", "init_db.sql").read_text(
         encoding="utf-8"
     )
 
@@ -11,8 +14,20 @@ def test_init_db_migrates_existing_shipments_tracks_column():
     assert "ADD COLUMN IF NOT EXISTS tracks" in sql
 
 
+def test_init_db_creates_recommend_events_table():
+    sql = PROJECT_ROOT.joinpath("scripts", "init_db.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "CREATE TABLE IF NOT EXISTS recommend_events" in sql
+    assert "request_id" in sql
+    assert "event_type" in sql
+    assert "idx_recommend_events_request" in sql
+    assert "uq_recommend_events_identity" in sql
+
+
 def test_seed_data_completion_message_is_windows_console_safe():
-    script = Path(__file__).resolve().parents[2].joinpath("scripts", "seed_data.py").read_text(
+    script = PROJECT_ROOT.joinpath("scripts", "seed_data.py").read_text(
         encoding="utf-8"
     )
 
@@ -21,7 +36,7 @@ def test_seed_data_completion_message_is_windows_console_safe():
 
 
 def test_seed_product_record_keeps_name_and_description_consistent():
-    path = Path(__file__).resolve().parents[2].joinpath("scripts", "seed_data.py")
+    path = PROJECT_ROOT.joinpath("scripts", "seed_data.py")
     spec = importlib.util.spec_from_file_location("seed_data", path)
     seed_data = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
@@ -37,7 +52,7 @@ def test_seed_product_record_keeps_name_and_description_consistent():
 
 
 def test_seed_data_has_tiered_catalog_and_real_order_item_prices():
-    path = Path(__file__).resolve().parents[2].joinpath("scripts", "seed_data.py")
+    path = PROJECT_ROOT.joinpath("scripts", "seed_data.py")
     spec = importlib.util.spec_from_file_location("seed_data", path)
     seed_data = importlib.util.module_from_spec(spec)
     assert spec and spec.loader

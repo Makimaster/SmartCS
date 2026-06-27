@@ -10,7 +10,6 @@ from app.config import settings
 from app.models.product import Product
 from app.schemas.recommend import RecommendedProduct
 from app.services.knowledge import embedding
-from app.services.recommend.mock_catalog import find_product, list_products
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +22,7 @@ FIELD_PRICE = "price"
 FIELD_DESCRIPTION = "description"
 FIELD_IMAGE_URL = "image_url"
 FIELD_SALES_COUNT = "sales_count"
+FIELD_STOCK = "stock"
 FIELD_DENSE_VECTOR = "dense_vector"
 
 MAX_NAME_LENGTH = 256
@@ -55,6 +55,7 @@ def _truncate(value: str | None, max_length: int) -> str:
 def _hit_to_product(hit: dict) -> RecommendedProduct:
     entity = hit.get("entity", {})
     score = float(hit.get("distance", 0) or 0)
+    stock = entity.get(FIELD_STOCK)
     return RecommendedProduct(
         product_id=int(entity.get(FIELD_PRODUCT_ID, hit.get("id", 0))),
         name=entity.get(FIELD_NAME, ""),
@@ -63,9 +64,25 @@ def _hit_to_product(hit: dict) -> RecommendedProduct:
         description=entity.get(FIELD_DESCRIPTION, ""),
         tags=[],
         image_url=entity.get(FIELD_IMAGE_URL) or None,
+        stock=int(stock) if stock is not None else None,
         score=score,
         reason="通过 Milvus 商品向量语义召回，和当前需求文本相似。",
     )
+
+
+def _search_output_fields(include_stock: bool = True) -> list[str]:
+    fields = [
+        FIELD_PRODUCT_ID,
+        FIELD_NAME,
+        FIELD_CATEGORY,
+        FIELD_PRICE,
+        FIELD_DESCRIPTION,
+        FIELD_IMAGE_URL,
+        FIELD_SALES_COUNT,
+    ]
+    if include_stock:
+        fields.append(FIELD_STOCK)
+    return fields
 
 
 def build_product_text(product: RecommendedProduct | None) -> str:
@@ -146,6 +163,11 @@ async def init_product_collection() -> None:
                 description="销量",
             ),
             FieldSchema(
+                name=FIELD_STOCK,
+                dtype=DataType.INT64,
+                description="库存",
+            ),
+            FieldSchema(
                 name=FIELD_DENSE_VECTOR,
                 dtype=DataType.FLOAT_VECTOR,
                 dim=settings.EMBEDDING_DIM,
@@ -178,6 +200,7 @@ async def _insert_product(product: Product, dense_vector: list[float]) -> None:
         FIELD_DESCRIPTION: _truncate(product.description, MAX_DESCRIPTION_LENGTH),
         FIELD_IMAGE_URL: _truncate(product.image_url, MAX_IMAGE_URL_LENGTH),
         FIELD_SALES_COUNT: int(product.sales_count),
+        FIELD_STOCK: int(product.stock),
         FIELD_DENSE_VECTOR: dense_vector,
     }
 
@@ -189,10 +212,10 @@ async def _insert_product(product: Product, dense_vector: list[float]) -> None:
 
 
 async def sync_product(product_id: int, db: AsyncSession | None = None) -> bool:
-    """同步单个商品向量。
+    """同步单个真实商品向量。"""
+    if db is None:
+        return False
 
-    传入 db 时读取真实 PostgreSQL 商品并写入 Milvus；否则保留 Mock-safe 行为。
-    """
     if db is not None:
         result = await db.execute(select(Product).where(Product.id == product_id))
         product = result.scalar_one_or_none()
@@ -204,12 +227,14 @@ async def sync_product(product_id: int, db: AsyncSession | None = None) -> bool:
         await _insert_product(product, dense_vector)
         return True
 
-    product = find_product(product_id)
-    return bool(build_product_text(product))
+    return False
 
 
 async def rebuild_all(db: AsyncSession | None = None) -> int:
     """全量重建商品向量，传入 db 时读取真实商品表并写入 Milvus。"""
+    if db is None:
+        return 0
+
     if db is not None:
         result = await db.execute(select(Product))
         products = result.scalars().all()
@@ -225,8 +250,7 @@ async def rebuild_all(db: AsyncSession | None = None) -> int:
             await _insert_product(product, dense_vector)
         return len(pairs)
 
-    products = list_products()
-    return sum(1 for product in products if build_product_text(product))
+    return 0
 
 
 async def search_products(
@@ -248,26 +272,28 @@ async def search_products(
 
     def _search():
         filter_expr = f'{FIELD_CATEGORY} == "{category}"' if category else None
-        results = client.search(
-            collection_name=COLLECTION_NAME,
-            data=[dense_vector],
-            anns_field=FIELD_DENSE_VECTOR,
-            search_params={"metric_type": "COSINE", "params": {"ef": 128}},
-            limit=limit,
-            filter=filter_expr,
-            output_fields=[
-                FIELD_PRODUCT_ID,
-                FIELD_NAME,
-                FIELD_CATEGORY,
-                FIELD_PRICE,
-                FIELD_DESCRIPTION,
-                FIELD_IMAGE_URL,
-                FIELD_SALES_COUNT,
-            ],
-        )
+        search_kwargs = {
+            "collection_name": COLLECTION_NAME,
+            "data": [dense_vector],
+            "anns_field": FIELD_DENSE_VECTOR,
+            "search_params": {"metric_type": "COSINE", "params": {"ef": 128}},
+            "limit": limit,
+            "filter": filter_expr,
+            "output_fields": _search_output_fields(include_stock=True),
+        }
+        try:
+            results = client.search(**search_kwargs)
+        except Exception as exc:
+            if FIELD_STOCK not in str(exc):
+                raise
+            search_kwargs["output_fields"] = _search_output_fields(include_stock=False)
+            results = client.search(**search_kwargs)
         if not results:
             return []
-        return [_hit_to_product(hit) for hit in results[0]]
+        return [
+            product for product in (_hit_to_product(hit) for hit in results[0])
+            if product.stock is None or product.stock > 0
+        ]
 
     try:
         return await _run_sync(_search)

@@ -1,11 +1,18 @@
 import pytest
 
-from app.services.recommend.mock_catalog import find_product
+from app.schemas.recommend import RecommendedProduct
 from app.services.recommend.product_embedding import build_product_text, rebuild_all, sync_product
 
 
 def test_build_product_text_contains_searchable_fields():
-    product = find_product(101)
+    product = RecommendedProduct(
+        product_id=101,
+        name="香薰蜡烛礼盒",
+        category="礼品",
+        price=199,
+        description="适合送女友的精致礼物",
+        tags=["送女友", "精致"],
+    )
 
     text = build_product_text(product)
 
@@ -23,7 +30,7 @@ async def test_sync_product_returns_false_for_unknown_product():
 
 
 @pytest.mark.asyncio
-async def test_rebuild_all_returns_mock_catalog_count():
+async def test_rebuild_all_returns_zero_without_real_product_source():
     count = await rebuild_all()
 
-    assert count >= 24
+    assert count == 0

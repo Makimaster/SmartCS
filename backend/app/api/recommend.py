@@ -4,8 +4,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.response import ok
 from app.db.session import get_db
-from app.schemas.recommend import PersonalizedRequest
-from app.services.recommend import collaborative, hot_recommender, product_embedding, strategies
+from app.schemas.recommend import PersonalizedRequest, RecommendEventRequest
+from app.services.recommend import (
+    collaborative,
+    event_service,
+    hot_recommender,
+    product_embedding,
+    strategies,
+    user_profile,
+)
 
 router = APIRouter()
 
@@ -38,7 +45,7 @@ async def hot(category: str = "", limit: int = 10, db: AsyncSession = Depends(ge
     "/related/{product_id}",
     name="关联推荐",
     summary="关联推荐",
-    description="根据指定商品返回类似款、搭配款或 Mock 共购关系较强的商品。",
+    description="根据指定商品返回真实订单共现较强的类似款或搭配款商品。",
 )
 async def related(product_id: int, limit: int = 5, db: AsyncSession = Depends(get_db)):
     """关联推荐。"""
@@ -56,3 +63,43 @@ async def rebuild_product_embeddings(db: AsyncSession = Depends(get_db)):
     """重建商品向量。"""
     rebuilt_count = await product_embedding.rebuild_all(db=db)
     return ok({"rebuilt_count": rebuilt_count})
+
+
+@router.post(
+    "/events",
+    name="推荐反馈事件",
+    summary="推荐反馈事件",
+    description="接收推荐曝光、点击、加购和购买事件，供后续反馈闭环、效果分析和排序优化使用。",
+)
+async def record_recommend_event(req: RecommendEventRequest, db: AsyncSession = Depends(get_db)):
+    """接收推荐反馈事件。"""
+    event = await event_service.record_event(db, req)
+    return ok(event.model_dump())
+
+
+@router.get(
+    "/events/stats",
+    name="推荐反馈统计",
+    summary="推荐反馈统计",
+    description="按最近 N 小时聚合推荐曝光、点击、加购和购买事件，供运营分析和反馈闭环使用。",
+)
+async def recommend_event_stats(hours: int = 24, db: AsyncSession = Depends(get_db)):
+    """查询推荐反馈事件统计。"""
+    stats = await event_service.get_event_stats(db=db, hours=hours)
+    return ok(stats)
+
+
+@router.get(
+    "/users/{user_id}/profile",
+    name="推荐用户画像",
+    summary="推荐用户画像",
+    description="基于推荐反馈事件提取用户偏好类目、近期商品和价格区间，供个性化推荐联调使用。",
+)
+async def recommend_user_profile(
+    user_id: str,
+    limit: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    """查询推荐用户画像。"""
+    profile = await user_profile.get_user_profile(db=db, user_id=user_id, limit=limit)
+    return ok(profile)

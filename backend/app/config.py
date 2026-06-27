@@ -56,7 +56,6 @@ class Settings(BaseSettings):
     RAG_CACHE_TTL: int = 3600                    # Redis 检索结果缓存 TTL（秒），默认 1h
     RRF_K: int = 60                              # RRF 融合参数 k
     RETRIEVE_CANDIDATE_TOP_K: int = 20           # 两路检索各召回数量
-    RECOMMEND_ALLOW_MOCK_FALLBACK: bool = False  # 仅测试/演示允许 mock 兜底
     RECOMMEND_NEED_EXTRACTION_TIMEOUT_SECONDS: float = 1.5  # 需求补全的最大等待时间
     RECOMMEND_VECTOR_SEARCH_TIMEOUT_SECONDS: float = 4.0
 

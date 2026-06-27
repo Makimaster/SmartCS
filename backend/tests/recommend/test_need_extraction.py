@@ -1,6 +1,7 @@
 import pytest
 
 from app.schemas.recommend import ChatMessage
+from app.services.recommend import llm_recommender
 from app.services.recommend.llm_recommender import extract_needs
 
 
@@ -68,6 +69,13 @@ async def test_extract_needs_rules_are_independent_from_llm_client():
     assert needs.scenario == "送礼"
 
 
+def test_recommender_has_no_internal_llm_need_extraction_artifacts():
+    assert not hasattr(llm_recommender, "NEED_EXTRACTION_PROMPT")
+    assert not hasattr(llm_recommender, "_parse_json_response")
+    assert not hasattr(llm_recommender, "_normalize_list")
+    assert not hasattr(llm_recommender, "settings")
+
+
 @pytest.mark.asyncio
 async def test_extract_needs_prefers_specific_category_over_gift_context():
     needs = await extract_needs(
@@ -81,3 +89,25 @@ async def test_extract_needs_prefers_specific_category_over_gift_context():
     assert needs.gift_for == "男朋友"
     assert needs.scenario == "送礼"
     assert needs.category_intent == "3C数码"
+
+
+@pytest.mark.asyncio
+async def test_extract_needs_captures_avoid_terms():
+    needs = await extract_needs(
+        [ChatMessage(role="user", content="送女朋友礼物，预算300左右，不要口红，也别太实用")]
+    )
+
+    assert "口红" in needs.avoid
+    assert "实用" in needs.avoid
+
+
+@pytest.mark.asyncio
+async def test_extract_needs_does_not_treat_avoided_terms_as_positive_preferences():
+    needs = await extract_needs(
+        [ChatMessage(role="user", content="送女朋友礼物，预算300左右，不要便宜，也别太实用")]
+    )
+
+    assert "便宜" in needs.avoid
+    assert "实用" in needs.avoid
+    assert needs.style is None
+    assert "平价" not in needs.must_have

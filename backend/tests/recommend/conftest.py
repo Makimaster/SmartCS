@@ -1,8 +1,7 @@
 """推荐模块测试夹具。
 
-Mock-first 阶段服务层不真正使用数据库会话，但 API 路由通过 Depends(get_db)
-注入，而 get_db 会连接真实 PostgreSQL。这里覆盖该依赖，让 API 测试在无 DB
-环境下也能运行。
+推荐 API 路由通过 Depends(get_db) 注入数据库会话，而 get_db 会连接真实
+PostgreSQL。这里覆盖该依赖，让无数据库的 API 测试仍可验证响应结构。
 """
 from app.db.session import get_db
 from app.main import app

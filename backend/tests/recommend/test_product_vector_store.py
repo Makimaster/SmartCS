@@ -47,6 +47,7 @@ class FakeMilvusClient:
                         "description": "适合送礼",
                         "image_url": "https://example.com/1.png",
                         "sales_count": 10,
+                        "stock": 8,
                     },
                 }
             ]
@@ -143,8 +144,80 @@ async def test_search_products_uses_product_collection(monkeypatch):
     products = await product_embedding.search_products("送礼", limit=3, category="礼品")
 
     assert products[0].product_id == 1
+    assert products[0].stock == 8
     assert client.search_calls[0]["collection_name"] == product_embedding.COLLECTION_NAME
     assert client.search_calls[0]["search_params"]["metric_type"] == "COSINE"
+
+
+@pytest.mark.asyncio
+async def test_search_products_keeps_legacy_hits_without_stock(monkeypatch):
+    class LegacyClient(FakeMilvusClient):
+        def search(self, **kwargs):
+            self.search_calls.append(kwargs)
+            return [[{
+                "id": 2,
+                "distance": 0.8,
+                "entity": {
+                    "product_id": 2,
+                    "name": "旧向量商品",
+                    "category": "礼品",
+                    "price": 88.0,
+                    "description": "旧 collection 未写入库存字段",
+                    "image_url": "",
+                    "sales_count": 1,
+                },
+            }]]
+
+    client = LegacyClient()
+
+    async def fake_embed_dense(texts):
+        return [[0.2] * 1024]
+
+    monkeypatch.setattr(product_embedding, "_get_client", lambda: client)
+    monkeypatch.setattr(product_embedding.embedding, "embed_dense", fake_embed_dense)
+
+    products = await product_embedding.search_products("送礼", limit=3)
+
+    assert [product.product_id for product in products] == [2]
+    assert products[0].stock is None
+
+
+@pytest.mark.asyncio
+async def test_search_products_retries_legacy_schema_without_stock_field(monkeypatch):
+    class LegacySchemaClient(FakeMilvusClient):
+        def search(self, **kwargs):
+            self.search_calls.append(kwargs)
+            if product_embedding.FIELD_STOCK in kwargs.get("output_fields", []):
+                raise ValueError("field stock does not exist")
+            return [[{
+                "id": 3,
+                "distance": 0.7,
+                "entity": {
+                    "product_id": 3,
+                    "name": "旧 schema 商品",
+                    "category": "礼品",
+                    "price": 66.0,
+                    "description": "旧 collection schema 未包含库存字段",
+                    "image_url": "",
+                    "sales_count": 1,
+                },
+            }]]
+
+    client = LegacySchemaClient()
+
+    async def fake_embed_dense(texts):
+        return [[0.2] * 1024]
+
+    monkeypatch.setattr(product_embedding, "_get_client", lambda: client)
+    monkeypatch.setattr(product_embedding.embedding, "embed_dense", fake_embed_dense)
+
+    products = await product_embedding.search_products("送礼", limit=3)
+
+    assert [product.product_id for product in products] == [3]
+    assert products[0].stock is None
+    assert len(client.search_calls) == 2
+    assert product_embedding.FIELD_STOCK in client.search_calls[0]["output_fields"]
+    assert product_embedding.FIELD_STOCK not in client.search_calls[1]["output_fields"]
 
 
 @pytest.mark.asyncio
