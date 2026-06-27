@@ -17,6 +17,7 @@ import json
 import os
 import random
 import sys
+import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -398,6 +399,19 @@ random.seed(42)
 Faker.seed(42)
 
 
+async def _rebuild_product_embeddings_async() -> int:
+    from app.db.session import AsyncSessionLocal  # type: ignore
+    from app.services.recommend import product_embedding  # type: ignore
+
+    async with AsyncSessionLocal() as session:
+        return await product_embedding.rebuild_all(db=session)
+
+
+def _rebuild_product_embeddings() -> None:
+    rebuilt_count = asyncio.run(_rebuild_product_embeddings_async())
+    print(f"→ 已同步 {rebuilt_count} 条商品向量。")
+
+
 def _gen_spec(category: str) -> str:
     """生成类目相关规格。"""
     spec_tpl = random.choice(SPEC_SUFFIXES[category])
@@ -647,6 +661,7 @@ def seed():
 
     cur.close()
     conn.close()
+    _rebuild_product_embeddings()
     print("[OK] Mock 数据生成完成。")
 
 

@@ -211,6 +211,21 @@ async def _insert_product(product: Product, dense_vector: list[float]) -> None:
     await _run_sync(_upsert)
 
 
+async def delete_product(product_id: int) -> bool:
+    """删除单个商品向量。"""
+    await init_product_collection()
+    client = _get_client()
+
+    def _delete():
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            filter=f"{FIELD_PRODUCT_ID} == {product_id}",
+        )
+
+    await _run_sync(_delete)
+    return True
+
+
 async def sync_product(product_id: int, db: AsyncSession | None = None) -> bool:
     """同步单个真实商品向量。"""
     if db is None:

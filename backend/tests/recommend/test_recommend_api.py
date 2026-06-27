@@ -58,6 +58,38 @@ def test_rebuild_product_embeddings_api(monkeypatch):
     assert body["data"]["rebuilt_count"] == 7
 
 
+def test_sync_product_embedding_api(monkeypatch):
+    async def fake_sync_product(product_id, db=None):
+        return product_id == 101
+
+    from app.api import recommend
+
+    monkeypatch.setattr(recommend.product_embedding, "sync_product", fake_sync_product)
+
+    resp = client.post("/api/recommend/products/101/sync-embedding")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["code"] == 0
+    assert body["data"] == {"product_id": 101, "synced": True}
+
+
+def test_delete_product_embedding_api(monkeypatch):
+    async def fake_delete_product(product_id):
+        return product_id == 101
+
+    from app.api import recommend
+
+    monkeypatch.setattr(recommend.product_embedding, "delete_product", fake_delete_product)
+
+    resp = client.delete("/api/recommend/products/101/embedding")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["code"] == 0
+    assert body["data"] == {"product_id": 101, "deleted": True}
+
+
 def test_recommend_event_api_accepts_exposure_event():
     resp = client.post(
         "/api/recommend/events",

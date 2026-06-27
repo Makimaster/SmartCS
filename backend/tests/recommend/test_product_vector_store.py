@@ -133,6 +133,22 @@ async def test_sync_product_reads_real_product_and_inserts_vector(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_delete_product_removes_vector(monkeypatch):
+    client = FakeMilvusClient()
+    client.collections.add(product_embedding.COLLECTION_NAME)
+
+    monkeypatch.setattr(product_embedding, "_get_client", lambda: client)
+
+    deleted = await product_embedding.delete_product(1)
+
+    assert deleted is True
+    assert client.delete_call == (
+        product_embedding.COLLECTION_NAME,
+        f"{product_embedding.FIELD_PRODUCT_ID} == 1",
+    )
+
+
+@pytest.mark.asyncio
 async def test_search_products_uses_product_collection(monkeypatch):
     client = FakeMilvusClient()
     async def fake_embed_dense(texts):

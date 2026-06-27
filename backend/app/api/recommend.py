@@ -66,6 +66,30 @@ async def rebuild_product_embeddings(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
+    "/products/{product_id}/sync-embedding",
+    name="同步单个商品向量",
+    summary="同步单个商品向量",
+    description="从 PostgreSQL 商品表读取单个商品，增量同步到 Milvus product_embeddings 集合。",
+)
+async def sync_product_embedding(product_id: int, db: AsyncSession = Depends(get_db)):
+    """增量同步单个商品向量。"""
+    synced = await product_embedding.sync_product(product_id, db=db)
+    return ok({"product_id": product_id, "synced": synced})
+
+
+@router.delete(
+    "/products/{product_id}/embedding",
+    name="删除单个商品向量",
+    summary="删除单个商品向量",
+    description="删除 Milvus product_embeddings 集合中的单个商品向量，用于商品删除或下架后的索引同步。",
+)
+async def delete_product_embedding(product_id: int):
+    """删除单个商品向量。"""
+    deleted = await product_embedding.delete_product(product_id)
+    return ok({"product_id": product_id, "deleted": deleted})
+
+
+@router.post(
     "/events",
     name="推荐反馈事件",
     summary="推荐反馈事件",
