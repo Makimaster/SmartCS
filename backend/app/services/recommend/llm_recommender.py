@@ -115,6 +115,17 @@ def _slot_list(value: object) -> list[str]:
     return [str(value).strip()]
 
 
+def _dedupe(values: list[str]) -> list[str]:
+    result = []
+    seen = set()
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
 def _rule_extract_needs(text: str) -> NeedTags:
     budget_min, budget_max = _extract_budget(text)
 
@@ -224,8 +235,8 @@ def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
         scenario=str(slots.get("scenario") or rule_needs.scenario or "").strip() or None,
         category_intent=category,
         gift_for=str(slots.get("gift_for") or rule_needs.gift_for or "").strip() or None,
-        must_have=[*rule_needs.must_have, *_slot_list(slots.get("must_have"))],
-        avoid=[*rule_needs.avoid, *_slot_list(slots.get("avoid"))],
+        must_have=_dedupe([*rule_needs.must_have, *_slot_list(slots.get("must_have"))]),
+        avoid=_dedupe([*rule_needs.avoid, *_slot_list(slots.get("avoid"))]),
     )
 
 
