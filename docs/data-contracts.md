@@ -181,6 +181,7 @@ GET query：`session_id=string&message=string&user_id=string?`
 
 ```json
 {
+  "request_id": "rec_10001",
   "strategy": "semantic",
   "reason": "根据你的预算和送礼场景，我优先挑选了几款适合送女朋友的精致礼品。",
   "need_tags": {
@@ -204,16 +205,100 @@ GET query：`session_id=string&message=string&user_id=string?`
       "description": "小众香型，适合纪念日赠礼",
       "tags": ["送女友", "精致", "治愈"],
       "image_url": "https://example.com/products/101.png",
+      "stock": 20,
       "score": 0.92,
       "reason": "价格合适，风格贴合送礼需求"
     }
   ],
+  "alternatives": [],
   "debug_info": {
     "fallback": false,
     "retrieval_count": 20,
     "filtered_count": 5,
     "route_reason": "用户需求可结构化，使用语义推荐"
   }
+}
+```
+
+字段说明：
+
+- `request_id`：本次推荐请求 ID，前端曝光/点击上报必须原样带回。
+- `products`：严格命中当前明确商品对象或品类的正式推荐商品。
+- `alternatives`：严格命中为空时的替代方向，前端需弱化展示，不能当作正式命中商品。
+- `stock`：真实商品库存，可能为 `null`；默认排序会过滤无库存商品。
+- `user_id`：可选字段。传入后后端可基于推荐反馈事件生成用户画像，作为排序弱信号。
+
+请求体可选策略配置 `strategy_config`，不传则使用后端默认值：
+
+```json
+{
+  "scene": "chat",
+  "semantic_weight": 0.6,
+  "popular_weight": 0.2,
+  "collaborative_weight": 0.2,
+  "enable_budget_filter": true,
+  "enable_stock_filter": true,
+  "fallback_strategy": "popular"
+}
+```
+
+运营可配置推荐策略属于第三阶段能力，当前不要求前端或 Agent 调用配置接口。推荐主链路继续使用后端默认策略。
+
+#### POST `/api/recommend/events`
+
+推荐反馈事件上报接口，用于记录曝光、点击、加购和购买行为。前端聊天页在推荐卡片展示时上报 `exposure`，用户点击商品卡片时上报 `click`；上报失败不应影响聊天主链路。
+
+请求体：
+
+```json
+{
+  "event_type": "exposure",
+  "request_id": "rec_10001",
+  "session_id": "s_10001",
+  "user_id": "u_10001",
+  "product_id": 101,
+  "strategy": "semantic",
+  "position": 1
+}
+```
+
+`event_type` 可选：`exposure` / `click` / `add_to_cart` / `purchase`。
+
+响应 `data`：
+
+```json
+{ "accepted": true, "event_id": "reve_xxx" }
+```
+
+#### GET `/api/recommend/events/stats?hours=24`
+
+推荐反馈统计，供运营分析和推荐效果联调用。
+
+响应 `data`：
+
+```json
+{
+  "hours": 24,
+  "total": 13,
+  "by_type": {"exposure": 10, "click": 3},
+  "ctr": 0.3,
+  "purchase_rate": 0.0
+}
+```
+
+#### GET `/api/recommend/users/{user_id}/profile?limit=20`
+
+推荐用户画像查询接口。画像来自推荐反馈事件，当前作为个性化排序弱信号；画像不可用时，热门推荐仅处理冷启动/明确热门请求，语义推荐仍按当前请求做语义召回，不用热门商品兜底。
+
+响应 `data`：
+
+```json
+{
+  "user_id": "u_10001",
+  "preferred_categories": ["食品", "3C数码"],
+  "recent_product_ids": [101, 201],
+  "price_min": 99.0,
+  "price_max": 399.0
 }
 ```
 
@@ -259,7 +344,7 @@ GET query：`session_id=string&message=string&user_id=string?`
       "tags": ["送女友", "精致", "小众"],
       "image_url": "https://example.com/products/103.png",
       "score": 10.0,
-      "reason": "Mock 共购关系较强，适合作为搭配或相似推荐"
+      "reason": "真实订单共现 10 次，常与当前商品一起购买。"
     }
   ]
 }
