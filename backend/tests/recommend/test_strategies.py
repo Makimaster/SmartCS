@@ -223,6 +223,38 @@ async def test_strategy_passes_current_query_to_semantic_recommender(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_strategy_continues_semantic_recommendation_from_existing_slots(monkeypatch):
+    captured = {}
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["slots"] = slots
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    async def fake_top_n(db=None, category="", limit=5):
+        raise AssertionError("续推已有品类时不应回退热门")
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐零食")],
+        current_query="再推荐几个",
+        slots={"category": "食品"},
+        limit=5,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "semantic"
+    assert captured["slots"]["category"] == "食品"
+
+
+@pytest.mark.asyncio
 async def test_strategy_preserves_semantic_alternatives_without_popular_fallback(monkeypatch):
     from app.schemas.recommend import RecommendedProduct, RecommendationResult
 
