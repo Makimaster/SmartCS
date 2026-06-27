@@ -291,6 +291,36 @@ async def test_semantic_recommender_uses_structured_preference_slots_for_ranking
 
 
 @pytest.mark.asyncio
+async def test_semantic_recommender_deduplicates_preference_slots(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=823,
+                name="办公室高颜值零食",
+                category="食品",
+                price=69,
+                description="高颜值零食",
+                tags=["办公室", "高颜值", "零食"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐办公室高颜值零食"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "食品",
+            "scenario": "办公室",
+            "must_have": ["高颜值"],
+        },
+    )
+
+    assert result.need_tags.must_have == ["高颜值"]
+
+
+@pytest.mark.asyncio
 async def test_semantic_recommender_uses_age_group_slot_for_ranking(monkeypatch):
     async def fake_search(query, limit=5, category=None):
         return [
