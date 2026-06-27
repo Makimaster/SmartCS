@@ -102,7 +102,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index.mjs'
 import { knowledgeApi, type KnowledgeItem } from '@/api/knowledge'
 
 const categories = ['产品', '物流', '售后', '支付', '其他']

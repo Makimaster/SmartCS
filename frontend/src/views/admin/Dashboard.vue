@@ -21,7 +21,7 @@
     <div class="stats-cards">
       <el-card class="stat-card">
         <div class="stat-icon conversation">
-          <component :is="MessageSquareIcon" />
+          <ChatDotRound />
         </div>
         <div class="stat-info">
           <div class="stat-value">{{ stats.today_conversations }}</div>
@@ -30,7 +30,7 @@
       </el-card>
       <el-card class="stat-card">
         <div class="stat-icon success">
-          <component :is="CheckCircleIcon" />
+          <CircleCheck />
         </div>
         <div class="stat-info">
           <div class="stat-value">{{ stats.auto_solve_rate.toFixed(1) }}%</div>
@@ -39,7 +39,7 @@
       </el-card>
       <el-card class="stat-card">
         <div class="stat-icon response">
-          <component :is="ClockIcon" />
+          <Clock />
         </div>
         <div class="stat-info">
           <div class="stat-value">{{ formatTime(stats.avg_response_time) }}</div>
@@ -48,7 +48,7 @@
       </el-card>
       <el-card class="stat-card">
         <div class="stat-icon satisfaction">
-          <component :is="SmileIcon" />
+          <User />
         </div>
         <div class="stat-info">
           <div class="stat-value">{{ stats.satisfaction_score.toFixed(1) }}分</div>
@@ -80,8 +80,29 @@
 
 <script setup lang="ts">
 import { ref, onMounted, watch, onUnmounted } from 'vue'
-import * as echarts from 'echarts'
+import { use } from 'echarts/core'
+import { LineChart, PieChart, BarChart } from 'echarts/charts'
+import {
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import { init, graphic, type ECharts } from 'echarts/core'
+import { ChatDotRound, CircleCheck, Clock, User } from '@element-plus/icons-vue'
 import { dashboardApi } from '@/api/dashboard'
+
+use([
+  LineChart,
+  PieChart,
+  BarChart,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  CanvasRenderer,
+])
 
 interface OverviewStats {
   today_conversations: number
@@ -89,11 +110,6 @@ interface OverviewStats {
   avg_response_time: number
   satisfaction_score: number
 }
-
-const MessageSquareIcon = 'ChatDotRound'
-const CheckCircleIcon = 'CircleCheck'
-const ClockIcon = 'Clock'
-const SmileIcon = 'User' // 使用 User 替代 Smile
 
 const timeRange = ref('day')
 const stats = ref<OverviewStats>({
@@ -108,10 +124,10 @@ const intentChartRef = ref<HTMLDivElement | null>(null)
 const hotQuestionsChartRef = ref<HTMLDivElement | null>(null)
 const sentimentChartRef = ref<HTMLDivElement | null>(null)
 
-let trendChart: echarts.ECharts | null = null
-let intentChart: echarts.ECharts | null = null
-let hotQuestionsChart: echarts.ECharts | null = null
-let sentimentChart: echarts.ECharts | null = null
+let trendChart: ECharts | null = null
+let intentChart: ECharts | null = null
+let hotQuestionsChart: ECharts | null = null
+let sentimentChart: ECharts | null = null
 
 function formatTime(ms: number): string {
   if (ms < 1000) return `${ms}ms`
@@ -137,7 +153,7 @@ async function loadData() {
 function renderTrendChart(labels: string[], values: number[]) {
   if (!trendChartRef.value) return
   if (!trendChart) {
-    trendChart = echarts.init(trendChartRef.value)
+    trendChart = init(trendChartRef.value)
   }
   trendChart.setOption({
     tooltip: { trigger: 'axis', formatter: '{b}: {c} 次对话' },
@@ -152,7 +168,7 @@ function renderTrendChart(labels: string[], values: number[]) {
       data: values,
       type: 'line',
       smooth: true,
-      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(64, 158, 255, 0.3)' }, { offset: 1, color: 'rgba(64, 158, 255, 0.05)' }]) },
+      areaStyle: { color: new graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(64, 158, 255, 0.3)' }, { offset: 1, color: 'rgba(64, 158, 255, 0.05)' }]) },
       lineStyle: { color: '#409eff', width: 2 },
       itemStyle: { color: '#409eff' },
     }],
@@ -162,7 +178,7 @@ function renderTrendChart(labels: string[], values: number[]) {
 function renderIntentChart(data: { name: string; value: number }[]) {
   if (!intentChartRef.value) return
   if (!intentChart) {
-    intentChart = echarts.init(intentChartRef.value)
+    intentChart = init(intentChartRef.value)
   }
   intentChart.setOption({
     tooltip: {
@@ -209,7 +225,7 @@ function renderIntentChart(data: { name: string; value: number }[]) {
 function renderHotQuestionsChart(data: { question: string; count: number }[]) {
   if (!hotQuestionsChartRef.value) return
   if (!hotQuestionsChart) {
-    hotQuestionsChart = echarts.init(hotQuestionsChartRef.value)
+    hotQuestionsChart = init(hotQuestionsChartRef.value)
   }
   hotQuestionsChart.setOption({
     tooltip: {
@@ -245,7 +261,7 @@ function renderHotQuestionsChart(data: { question: string; count: number }[]) {
         barWidth: '50%',
         itemStyle: {
           borderRadius: [0, 6, 6, 0],
-          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+          color: new graphic.LinearGradient(0, 0, 1, 0, [
             { offset: 0, color: '#409eff' },
             { offset: 1, color: '#66b1ff' },
           ]),
@@ -258,7 +274,7 @@ function renderHotQuestionsChart(data: { question: string; count: number }[]) {
 function renderSentimentChart(labels: string[], scores: number[]) {
   if (!sentimentChartRef.value) return
   if (!sentimentChart) {
-    sentimentChart = echarts.init(sentimentChartRef.value)
+    sentimentChart = init(sentimentChartRef.value)
   }
   sentimentChart.setOption({
     tooltip: {
@@ -298,7 +314,7 @@ function renderSentimentChart(labels: string[], scores: number[]) {
           color: '#67c23a',
         },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          color: new graphic.LinearGradient(0, 0, 0, 1, [
             { offset: 0, color: 'rgba(103, 194, 58, 0.3)' },
             { offset: 1, color: 'rgba(103, 194, 58, 0.05)' },
           ]),
