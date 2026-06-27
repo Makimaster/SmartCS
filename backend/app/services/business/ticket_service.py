@@ -2,6 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import BizError, NotFoundError
 from app.models import Ticket, User
 
 # 合法的售后类型
@@ -11,21 +12,25 @@ VALID_STATUSES = {"pending", "processing", "completed", "done"}
 # 售后政策（静态配置；可后续迁到数据库由后台维护）
 _POLICIES: dict[str, dict] = {
     "return": {
+        "type": "return",
         "title": "退货政策",
         "content": "支持 7 天无理由退货。商品需保持完好、不影响二次销售，赠品需一并退回。"
         "非质量问题退货运费由买家承担，质量问题由商家承担。",
     },
     "exchange": {
+        "type": "exchange",
         "title": "换货政策",
         "content": "签收后 7 天内可申请换货。同款不同规格可换，需商品完好。"
         "质量问题换货运费由商家承担。",
     },
     "refund": {
+        "type": "refund",
         "title": "退款政策",
         "content": "未发货订单可随时申请全额退款；已签收订单需先申请退货，"
         "退货验收通过后 1-3 个工作日内原路退回。",
     },
     "complaint": {
+        "type": "complaint",
         "title": "投诉处理",
         "content": "投诉将在 24 小时内由人工客服跟进处理，请保留相关凭证。",
     },
@@ -50,17 +55,22 @@ def _storage_status(value: str) -> str:
 
 async def create(
     db: AsyncSession,
-    user_id: int,
     type: str,
-    description: str,
+    user_id: int | None = None,
+    description: str = "",
     order_id: int | None = None,
 ) -> int:
-    """创建售后工单，返回 ticket_id。type 非法时默认归为 complaint。"""
-    ticket_type = type if type in VALID_TYPES else "complaint"
+    """创建售后工单，返回 ticket_id。"""
+    if type not in VALID_TYPES:
+        raise BizError(f"不支持的售后类型: {type}")
+    if not user_id:
+        raise BizError("创建售后工单需要 user_id")
+    if not description:
+        raise BizError("创建售后工单需要问题描述")
     ticket = Ticket(
         order_id=order_id,
         user_id=user_id,
-        type=ticket_type,
+        type=type,
         status="pending",
         description=description,
     )
@@ -102,11 +112,11 @@ async def update_status(db: AsyncSession, ticket_id: int, status: str) -> dict |
 
 
 async def get_policy(policy_type: str) -> dict:
-    """查询售后政策（退货条件、运费承担等）。未知类型返回提示。"""
-    return _POLICIES.get(
-        policy_type,
-        {"title": "未知政策", "content": "暂无该类型的售后政策，请咨询人工客服。"},
-    )
+    """查询售后政策（退货条件、运费承担等）。"""
+    policy = _POLICIES.get(policy_type)
+    if policy is None:
+        raise NotFoundError(f"售后政策 {policy_type} 不存在")
+    return policy
 
 
 async def list_tickets(
