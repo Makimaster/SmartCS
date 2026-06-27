@@ -7,6 +7,14 @@ from app.schemas.recommend import PersonalizedRequest, RecommendationResult
 from app.services.recommend import collaborative, hot_recommender, llm_recommender, user_profile
 from app.services.recommend.taxonomy import POPULAR_CATEGORIES, SEMANTIC_CATEGORY_WORDS
 
+QUERY_CATEGORY_RULES = [
+    ("3C数码", ["手机壳", "耳机", "键盘", "数码", "手机", "电脑", "充电"]),
+    ("食品", ["零食", "饼干", "夜宵", "食品", "吃的", "饮料", "牛奶", "坚果"]),
+    ("美妆", ["护肤", "口红", "洁面", "美妆", "化妆", "面膜"]),
+    ("服饰", ["衣服", "裤子", "裙子", "鞋", "帽子", "服饰"]),
+    ("家居", ["家居", "桌子", "椅子", "床", "收纳", "窗帘"]),
+]
+
 
 def _history_text(req: PersonalizedRequest) -> str:
     parts = [message.content for message in req.conversation_history]
@@ -99,6 +107,20 @@ def _semantic_slots(req: PersonalizedRequest) -> dict:
     }.items():
         if value is not None and slots.get(key) in {None, ""}:
             slots[key] = value
+    query = req.current_query or ""
+    if query and any(word in query for word in ["不要", "不想要", "别", "换成", "改成"]):
+        product_name = str(slots.get("product_name") or "")
+        if product_name and product_name in query:
+            slots.pop("product_name", None)
+        category_text = query
+        for marker in ["换成", "改成"]:
+            if marker in query:
+                category_text = query.split(marker, 1)[1]
+                break
+        for category, words in QUERY_CATEGORY_RULES:
+            if any(word in category_text for word in words):
+                slots["category"] = category
+                break
     return slots
 
 
