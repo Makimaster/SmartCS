@@ -31,6 +31,26 @@ class TicketStatusRequest(BaseModel):
     status: str
 
 
+class ProductCreateRequest(BaseModel):
+    name: str
+    category: str
+    price: float
+    stock: int = 0
+    sales_count: int = 0
+    description: str | None = None
+    image_url: str | None = None
+
+
+class ProductUpdateRequest(BaseModel):
+    name: str | None = None
+    category: str | None = None
+    price: float | None = None
+    stock: int | None = None
+    sales_count: int | None = None
+    description: str | None = None
+    image_url: str | None = None
+
+
 # ---- 订单 ----
 @router.post(
     "/order/query",
@@ -153,6 +173,18 @@ async def get_policy(type: str):
 
 
 # ---- 商品 ----
+@router.post(
+    "/products",
+    name="创建商品",
+    summary="创建商品",
+    description="创建商品后自动同步单条商品向量到 Milvus。",
+)
+async def create_product(req: ProductCreateRequest, db: AsyncSession = Depends(get_db)):
+    """创建商品并自动同步商品向量。"""
+    product = await product_service.create(db, req.model_dump())
+    return ok(product)
+
+
 @router.get(
     "/products/search",
     name="商品搜索",
@@ -193,3 +225,22 @@ async def get_product(product_id: int, db: AsyncSession = Depends(get_db)):
     if detail is None:
         raise NotFoundError(f"商品 {product_id} 不存在")
     return ok(detail)
+
+
+@router.put(
+    "/products/{product_id}",
+    name="更新商品",
+    summary="更新商品",
+    description="更新商品后自动同步单条商品向量到 Milvus。",
+)
+async def update_product(
+    product_id: int,
+    req: ProductUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """更新商品并自动同步商品向量。"""
+    payload = req.model_dump(exclude_unset=True)
+    product = await product_service.update(db, product_id, payload)
+    if product is None:
+        raise NotFoundError(f"商品 {product_id} 不存在")
+    return ok(product)

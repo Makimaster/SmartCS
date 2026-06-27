@@ -3,6 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Product
+from app.services.recommend import product_embedding
 
 
 def _product_dict(p: Product) -> dict:
@@ -76,3 +77,52 @@ async def get_detail(db: AsyncSession, product_id: int) -> dict | None:
     if product is None:
         return None
     return _product_dict(product)
+
+
+async def create(db: AsyncSession, payload: dict) -> dict:
+    """创建商品并同步单条商品向量。"""
+    product = Product(
+        name=payload["name"],
+        category=payload["category"],
+        price=payload["price"],
+        stock=payload.get("stock", 0),
+        sales_count=payload.get("sales_count", 0),
+        description=payload.get("description"),
+        image_url=payload.get("image_url"),
+    )
+    db.add(product)
+    await db.commit()
+    await db.refresh(product)
+    await product_embedding.sync_product(product.id, db=db)
+    return _product_dict(product)
+
+
+async def update(db: AsyncSession, product_id: int, payload: dict) -> dict | None:
+    """更新商品并同步单条商品向量。"""
+    product = (
+        await db.execute(select(Product).where(Product.id == product_id))
+    ).scalar_one_or_none()
+    if product is None:
+        return None
+
+    for field in [
+        "name",
+        "category",
+        "price",
+        "stock",
+        "sales_count",
+        "description",
+        "image_url",
+    ]:
+        if field in payload:
+            setattr(product, field, payload[field])
+
+    await db.commit()
+    await db.refresh(product)
+    await product_embedding.sync_product(product.id, db=db)
+    return _product_dict(product)
+
+
+async def delete_embedding(product_id: int) -> bool:
+    """删除商品对应的向量索引。"""
+    return await product_embedding.delete_product(product_id)
