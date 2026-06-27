@@ -402,6 +402,20 @@ def _empty_explicit_category_result(
     )
 
 
+def _product_reason(product: RecommendedProduct, needs: NeedTags) -> str:
+    reason_parts = []
+    product_text = f"{product.name} {product.description} {' '.join(product.tags)}"
+    if needs.budget_max is not None and product.price <= needs.budget_max:
+        reason_parts.append("价格符合预算")
+    if needs.style and needs.style in product_text:
+        reason_parts.append(f"风格偏{needs.style}")
+    if needs.scenario and needs.scenario in product_text:
+        reason_parts.append(f"适合{needs.scenario}场景")
+    if needs.gift_for and any(tag in product.tags for tag in ["送女友", "送男友", "长辈"]):
+        reason_parts.append("送礼属性明确")
+    return "，".join(reason_parts) or "与当前需求标签匹配度较高"
+
+
 async def recommend(
     conversation_history: list[ChatMessage | dict],
     limit: int = 5,
@@ -458,7 +472,7 @@ async def recommend(
                 products=[
                     product.model_copy(
                         update={
-                            "reason": product.reason or "与当前需求语义相似，来自商品向量库召回。"
+                            "reason": product.reason or _product_reason(product, needs)
                         }
                     )
                     for product in filtered_products
@@ -520,17 +534,7 @@ async def recommend(
 
     products_with_reasons = []
     for product in ranked:
-        reason_parts = []
-        if needs.budget_max is not None and product.price <= needs.budget_max:
-            reason_parts.append("价格符合预算")
-        if needs.style and needs.style in " ".join(product.tags):
-            reason_parts.append(f"风格偏{needs.style}")
-        if needs.scenario and needs.scenario in " ".join(product.tags):
-            reason_parts.append(f"适合{needs.scenario}场景")
-        if needs.gift_for and any(tag in product.tags for tag in ["送女友", "送男友", "长辈"]):
-            reason_parts.append("送礼属性明确")
-        product_reason = "，".join(reason_parts) or "与当前需求标签匹配度较高"
-        products_with_reasons.append(product.model_copy(update={"reason": product_reason}))
+        products_with_reasons.append(product.model_copy(update={"reason": _product_reason(product, needs)}))
 
     return RecommendationResult(
         strategy="semantic",

@@ -362,6 +362,36 @@ async def test_semantic_recommender_uses_age_group_slot_for_ranking(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_semantic_recommender_reason_uses_description_match(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=841,
+                name="轻便蓝牙耳机",
+                category="3C数码",
+                price=199,
+                description="适合通勤路上听歌",
+                tags=[],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐通勤耳机"}],
+        limit=5,
+        db=object(),
+        slots={
+            "category": "3C数码",
+            "product_name": "耳机",
+            "scenario": "通勤",
+        },
+    )
+
+    assert result.products[0].reason == "适合通勤场景"
+
+
+@pytest.mark.asyncio
 async def test_semantic_recommender_filters_vector_results_by_budget(monkeypatch):
     async def fake_search(query, limit=5, category=None):
         return [
