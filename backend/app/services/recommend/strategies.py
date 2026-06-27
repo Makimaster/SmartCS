@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.recommend import PersonalizedRequest, RecommendationResult
 from app.services.recommend import collaborative, hot_recommender, llm_recommender, user_profile
+from app.services.recommend.llm_recommender import _extract_budget
 from app.services.recommend.taxonomy import POPULAR_CATEGORIES, SEMANTIC_CATEGORY_WORDS
 
 QUERY_CATEGORY_RULES = [
@@ -112,6 +113,15 @@ def _semantic_slots(req: PersonalizedRequest) -> dict:
         if value is not None and slots.get(key) in {None, ""}:
             slots[key] = value
     query = req.current_query or ""
+    if query:
+        budget_min, budget_max = _extract_budget(query)
+        if budget_min is not None or budget_max is not None:
+            slots.pop("price_min", None)
+            slots.pop("price_max", None)
+            if budget_min is not None:
+                slots["price_min"] = budget_min
+            if budget_max is not None:
+                slots["price_max"] = budget_max
     if query and any(word in query for word in ["不要", "不想要", "别", "换成", "改成"]):
         product_name = str(slots.get("product_name") or "")
         if product_name and product_name in query:
