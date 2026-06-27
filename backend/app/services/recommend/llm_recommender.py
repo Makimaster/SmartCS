@@ -218,8 +218,8 @@ def _needs_from_slots(slots: dict | None, fallback_text: str) -> NeedTags:
             if budget_max is not None
             else rule_needs.budget_max
         ),
-        gender_target=rule_needs.gender_target,
-        age_group=rule_needs.age_group,
+        gender_target=str(slots.get("gender_target") or rule_needs.gender_target or "").strip() or None,
+        age_group=str(slots.get("age_group") or rule_needs.age_group or "").strip() or None,
         style=str(slots.get("style") or rule_needs.style or "").strip() or None,
         scenario=str(slots.get("scenario") or rule_needs.scenario or "").strip() or None,
         category_intent=category,
