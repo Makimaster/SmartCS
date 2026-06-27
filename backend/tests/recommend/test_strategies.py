@@ -313,6 +313,34 @@ async def test_strategy_current_query_budget_overrides_stale_slot(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_strategy_current_query_product_name_overrides_stale_slot(monkeypatch):
+    captured = {}
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["slots"] = slots
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐耳机")],
+        current_query="推荐手机",
+        slots={"category": "3C数码", "product_name": "耳机"},
+        limit=5,
+    )
+
+    await recommend(req=req, db=object())
+
+    assert captured["slots"]["category"] == "3C数码"
+    assert captured["slots"]["product_name"] == "手机"
+
+
+@pytest.mark.asyncio
 async def test_strategy_preserves_semantic_alternatives_without_popular_fallback(monkeypatch):
     from app.schemas.recommend import RecommendedProduct, RecommendationResult
 
