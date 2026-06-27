@@ -260,15 +260,17 @@ async def test_semantic_recommender_does_not_merge_hot_candidates_when_vector_re
 
     monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
 
+    db = FakeSession(
+        [
+            _product(950, "向量办公室坚果", "食品", sales_count=100),
+            _product(951, "热门办公室饼干", "食品", sales_count=90),
+        ]
+    )
+
     result = await llm_recommender.recommend(
         [{"role": "user", "content": "推荐办公室零食"}],
         limit=2,
-        db=FakeSession(
-            [
-                _product(950, "向量办公室坚果", "食品", sales_count=100),
-                _product(951, "热门办公室饼干", "食品", sales_count=90),
-            ]
-        ),
+        db=db,
         slots={
             "category": "食品",
         },
@@ -276,6 +278,38 @@ async def test_semantic_recommender_does_not_merge_hot_candidates_when_vector_re
 
     assert [product.product_id for product in result.products] == [950]
     assert result.debug_info.route_reason == "Milvus 商品向量语义召回"
+    assert db.statements == []
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_returns_only_vector_hits_without_db_fill(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=955,
+                name="向量召回单品",
+                category="食品",
+                price=59,
+                description="向量只召回一个商品",
+            ),
+        ]
+
+    db = FakeSession([_product(956, "真实表补齐商品", "食品", sales_count=100)])
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐零食"}],
+        limit=5,
+        db=db,
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [955]
+    assert result.debug_info.retrieval_count == 1
+    assert result.debug_info.filtered_count == 1
+    assert db.statements == []
 
 
 @pytest.mark.asyncio
@@ -378,6 +412,42 @@ async def test_semantic_recommender_filters_vector_results_by_product_name(monke
     )
 
     assert [product.product_id for product in result.products] == [1002]
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_matches_real_phone_names_without_accessories(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return [
+            RecommendedProduct(
+                product_id=1008,
+                name="华为 智能手机 8GB+256GB",
+                category="3C数码",
+                price=2499,
+                description="长续航拍照手机",
+            ),
+            RecommendedProduct(
+                product_id=1009,
+                name="透明手机壳",
+                category="3C数码",
+                price=39,
+                description="防摔保护壳",
+                tags=["配件"],
+            ),
+        ]
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐手机"}],
+        limit=5,
+        db=object(),
+        slots={
+            "product_name": "手机",
+            "category": "3C数码",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1008]
 
 
 @pytest.mark.asyncio
@@ -500,7 +570,32 @@ async def test_semantic_recommender_uses_keyword_db_recall_when_vector_is_empty(
     )
 
     assert [product.product_id for product in result.products] == [1021]
-    assert result.debug_info.route_reason == "真实商品表关键词召回"
+    assert result.debug_info.route_reason == "真实商品表关键词/类目召回"
+
+
+@pytest.mark.asyncio
+async def test_semantic_recommender_uses_category_db_recall_when_vector_is_empty(monkeypatch):
+    async def fake_search(query, limit=5, category=None):
+        return []
+
+    monkeypatch.setattr(llm_recommender.product_embedding, "search_products", fake_search)
+
+    result = await llm_recommender.recommend(
+        [{"role": "user", "content": "推荐一下"}],
+        limit=2,
+        db=FakeSession(
+            [
+                _product(1022, "类目召回坚果", "食品", sales_count=20),
+                _product(1023, "类目召回饼干", "食品", sales_count=10),
+            ]
+        ),
+        slots={
+            "category": "食品",
+        },
+    )
+
+    assert [product.product_id for product in result.products] == [1022, 1023]
+    assert result.debug_info.route_reason == "真实商品表关键词/类目召回"
 
 
 @pytest.mark.asyncio
