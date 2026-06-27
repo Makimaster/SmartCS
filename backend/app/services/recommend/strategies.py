@@ -43,7 +43,11 @@ def _semantic_history(req: PersonalizedRequest):
 
 
 def _extract_product_id(text: str) -> int | None:
-    match = re.search(r"(?:商品|product_id|id)?\s*#?(\d{3,})", text, re.IGNORECASE)
+    match = re.search(
+        r"(?:商品|product_id|id|#|这个|这款|该商品)\s*#?(\d{3,})",
+        text,
+        re.IGNORECASE,
+    )
     if not match:
         return None
     return int(match.group(1))
