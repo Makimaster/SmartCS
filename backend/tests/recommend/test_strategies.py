@@ -31,6 +31,32 @@ async def test_strategy_routes_hot_request_to_popular():
 
 
 @pytest.mark.asyncio
+async def test_strategy_explicit_hot_request_ignores_stale_semantic_slots(monkeypatch):
+    calls = []
+
+    async def fake_top_n(db=None, category="", limit=5):
+        calls.append((category, limit))
+        return []
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        raise AssertionError("当前明确要求热门榜时不应继承旧语义槽位")
+
+    monkeypatch.setattr("app.services.recommend.strategies.hot_recommender.top_n", fake_top_n)
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐零食")],
+        current_query="看看热门排行榜",
+        slots={"category": "食品", "product_name": "零食"},
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "popular"
+    assert calls
+
+
+@pytest.mark.asyncio
 async def test_strategy_applies_price_filters_to_popular_results(monkeypatch):
     from app.schemas.recommend import RecommendedProduct
 
