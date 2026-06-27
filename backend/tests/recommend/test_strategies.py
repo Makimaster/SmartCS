@@ -475,6 +475,39 @@ async def test_strategy_routes_related_query_to_collaborative():
 
 
 @pytest.mark.asyncio
+async def test_strategy_does_not_route_price_context_to_related(monkeypatch):
+    captured = {}
+
+    async def fake_related(db=None, product_id=0, limit=5):
+        raise AssertionError("只有出现类似款、搭配款等明确关系词时才应走关联推荐")
+
+    async def fake_semantic_recommend(conversation_history, limit=5, db=None, slots=None, profile=None, config=None):
+        from app.schemas.recommend import RecommendationResult
+
+        captured["slots"] = slots
+        return RecommendationResult(
+            strategy="semantic",
+            reason="ok",
+            products=[],
+        )
+
+    monkeypatch.setattr("app.services.recommend.strategies.collaborative.related", fake_related)
+    monkeypatch.setattr("app.services.recommend.strategies.llm_recommender.recommend", fake_semantic_recommend)
+    req = PersonalizedRequest(
+        conversation_history=[ChatMessage(role="user", content="推荐500以内的耳机")],
+        current_query="这个价位推荐手机",
+        slots={"category": "3C数码", "product_name": "耳机", "price_max": 500},
+        limit=3,
+    )
+
+    result = await recommend(req=req, db=object())
+
+    assert result.strategy == "semantic"
+    assert captured["slots"]["product_name"] == "手机"
+    assert captured["slots"]["price_max"] == 500
+
+
+@pytest.mark.asyncio
 async def test_strategy_uses_inline_product_id_for_related_query(monkeypatch):
     from app.schemas.recommend import RecommendedProduct
 
