@@ -16,14 +16,20 @@ async def record_event(
     if db is None:
         return RecommendEventResponse()
 
+    identity_conditions = [
+        RecommendEvent.event_type == req.event_type,
+        RecommendEvent.request_id == req.request_id,
+        RecommendEvent.session_id == req.session_id,
+        RecommendEvent.user_id == req.user_id,
+        RecommendEvent.product_id == req.product_id,
+    ]
+    if req.event_type == "exposure":
+        identity_conditions.append(RecommendEvent.position == req.position)
+
     existing = (
         await db.execute(
             select(RecommendEvent).where(
-                RecommendEvent.event_type == req.event_type,
-                RecommendEvent.request_id == req.request_id,
-                RecommendEvent.session_id == req.session_id,
-                RecommendEvent.user_id == req.user_id,
-                RecommendEvent.product_id == req.product_id,
+                *identity_conditions,
             )
         )
     ).scalar_one_or_none()

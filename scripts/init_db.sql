@@ -88,5 +88,10 @@ CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_recommend_events_request ON recommend_events(request_id);
 CREATE INDEX IF NOT EXISTS idx_recommend_events_user ON recommend_events(user_id);
 CREATE INDEX IF NOT EXISTS idx_recommend_events_type ON recommend_events(event_type);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_recommend_events_identity
-ON recommend_events(event_type, request_id, product_id, COALESCE(session_id, ''), COALESCE(user_id, ''));
+DROP INDEX IF EXISTS uq_recommend_events_identity;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_recommend_exposure_identity
+ON recommend_events(event_type, request_id, product_id, position, COALESCE(session_id, ''), COALESCE(user_id, ''))
+WHERE event_type = 'exposure';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_recommend_action_identity
+ON recommend_events(event_type, request_id, product_id, COALESCE(session_id, ''), COALESCE(user_id, ''))
+WHERE event_type <> 'exposure';
